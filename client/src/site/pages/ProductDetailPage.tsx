@@ -98,15 +98,7 @@ export default function ProductDetailPage() {
         <div className="grid gap-8 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
           <div>
             <div className="site-card overflow-hidden">
-              {product.imageUrl ? (
-                <img
-                  src={product.imageUrl}
-                  alt={product.name}
-                  className="aspect-[4/3] w-full object-cover"
-                />
-              ) : (
-                <ProductVisual product={product} className="aspect-[4/3] w-full" />
-              )}
+              <ProductVisual product={product} className="aspect-[4/3] w-full" />
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3">

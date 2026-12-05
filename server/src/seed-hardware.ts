@@ -136,6 +136,7 @@ async function main() {
       shortDescription: product.shortDescription,
       description: product.description,
       sku: product.sku,
+      imageUrl: `/products/${product.sku.toLowerCase()}.jpg`,
       price: product.price,
       costPrice: product.costPrice,
       currency: 'TZS',

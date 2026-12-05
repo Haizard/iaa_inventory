@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Star } from '@phosphor-icons/react';
 import { formatPrice, STOCK_LABEL, STOCK_STYLES, type PublicProduct } from '@/site/lib/store';
+import { productImageUrl } from '@/site/lib/product-images';
 
 function hashString(value: string): number {
   let hash = 0;
@@ -11,6 +12,7 @@ function hashString(value: string): number {
 }
 
 export function ProductVisual({ product, className = '' }: { product: PublicProduct; className?: string }) {
+  const image = productImageUrl(product);
   const hash = hashString(product.name);
   const hue = 222 + (hash % 28);
   const accent = `hsl(${hue} 95% 62%)`;
@@ -28,32 +30,46 @@ export function ProductVisual({ product, className = '' }: { product: PublicProd
         background: `radial-gradient(120% 120% at 20% 0%, hsl(${hue} 90% 26% / 0.85) 0%, transparent 55%), radial-gradient(90% 90% at 90% 100%, hsl(${hue + 18} 90% 22% / 0.7) 0%, transparent 60%), #070c18`,
       }}
     >
-      <div
-        className="absolute inset-0 opacity-[0.14]"
-        style={{
-          backgroundImage:
-            'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
-          backgroundSize: '34px 34px',
-          maskImage: 'radial-gradient(ellipse 70% 70% at 50% 50%, black 10%, transparent 75%)',
-          WebkitMaskImage: 'radial-gradient(ellipse 70% 70% at 50% 50%, black 10%, transparent 75%)',
-        }}
-      />
-      <div
-        className="absolute -right-10 -top-12 h-40 w-40 rounded-full blur-3xl"
-        style={{ background: accent, opacity: 0.28 }}
-      />
-      <div className="absolute inset-0 flex items-center justify-center">
-        <span
-          className="select-none text-[74px] font-black leading-none tracking-tighter"
-          style={{
-            color: 'transparent',
-            WebkitTextStroke: `1.5px ${accent}`,
-            opacity: 0.75,
-          }}
-        >
-          {initials}
-        </span>
-      </div>
+      {image ? (
+        <>
+          <img
+            src={image}
+            alt={product.name}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+        </>
+      ) : (
+        <>
+          <div
+            className="absolute inset-0 opacity-[0.14]"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
+              backgroundSize: '34px 34px',
+              maskImage: 'radial-gradient(ellipse 70% 70% at 50% 50%, black 10%, transparent 75%)',
+              WebkitMaskImage: 'radial-gradient(ellipse 70% 70% at 50% 50%, black 10%, transparent 75%)',
+            }}
+          />
+          <div
+            className="absolute -right-10 -top-12 h-40 w-40 rounded-full blur-3xl"
+            style={{ background: accent, opacity: 0.28 }}
+          />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span
+              className="select-none text-[74px] font-black leading-none tracking-tighter"
+              style={{
+                color: 'transparent',
+                WebkitTextStroke: `1.5px ${accent}`,
+                opacity: 0.75,
+              }}
+            >
+              {initials}
+            </span>
+          </div>
+        </>
+      )}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-4">
         <span className="rounded-md border border-white/15 bg-black/40 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/60 backdrop-blur">
           {product.sku}

@@ -139,15 +139,7 @@ export default function BarcodeLookupPage() {
               <div className="site-card overflow-hidden p-6">
                 <div className="grid gap-8 sm:grid-cols-[0.9fr_1.1fr]">
                   <div>
-                    {product.imageUrl ? (
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="aspect-[4/3] w-full rounded-xl object-cover"
-                      />
-                    ) : (
-                      <ProductVisual product={product} className="aspect-[4/3] w-full rounded-xl" />
-                    )}
+                    <ProductVisual product={product} className="aspect-[4/3] w-full rounded-xl" />
                   </div>
 
                   <div>
