@@ -51,8 +51,9 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// Only start the HTTP server when running locally (not in Vercel serverless)
-if (process.env.VERCEL !== '1') {
+// Only start the HTTP server when this file is run directly. Vercel imports the
+// app as a function, so it must never open a port listener there.
+if (process.env.VERCEL !== '1' && require.main === module) {
   app.listen(PORT, () => {
     console.log(`🚀 Server running on http://localhost:${PORT}`);
   });
