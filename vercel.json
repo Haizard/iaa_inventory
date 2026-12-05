@@ -3,6 +3,7 @@
   "version": 2,
   "framework": "vite",
   "buildCommand": "npm run build",
+  "devCommand": "npm run dev --prefix client -- --host 0.0.0.0 --port $PORT",
   "outputDirectory": "client/dist",
   "functions": {
     "api/index.js": { "maxDuration": 30 }

@@ -3,6 +3,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 
+import prisma from './lib/prisma';
 import authRoutes from './routes/auth.routes';
 import productRoutes from './routes/product.routes';
 import categoryRoutes from './routes/category.routes';
@@ -46,9 +47,29 @@ app.use('/api/invoices', invoiceRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/reports', reportRoutes);
 
-// Health check
-app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Health check. Environment values are reported only as booleans so this
+// endpoint can safely confirm deployment configuration without leaking secrets.
+app.get('/api/health', async (_req, res) => {
+  const env = {
+    databaseUrl: Boolean(process.env.DATABASE_URL),
+    directUrl: Boolean(process.env.DIRECT_URL),
+    jwtSecret: Boolean(process.env.JWT_SECRET),
+  };
+
+  let database: 'ok' | 'error' = 'error';
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    database = 'ok';
+  } catch {
+    database = 'error';
+  }
+
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    env,
+    database,
+  });
 });
 
 // Only start the HTTP server when this file is run directly. Vercel imports the

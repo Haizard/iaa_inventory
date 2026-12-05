@@ -11,3 +11,4 @@ npm-debug.log*
 .tools/
 .logs/
 .workbuddy-ai/
+.vercel/
