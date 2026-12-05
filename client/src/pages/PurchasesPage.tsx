@@ -42,11 +42,13 @@ export default function PurchasesPage() {
   const { data: products = [] } = useQuery({
     queryKey: ['products'],
     queryFn: () => api.get('/products').then((r) => r.data),
+    enabled: canCreatePurchase,
   });
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers'],
     queryFn: () => api.get('/suppliers').then((r) => r.data),
+    enabled: canCreatePurchase,
   });
 
   const createMutation = useMutation({
@@ -100,7 +102,7 @@ export default function PurchasesPage() {
   const total = items.reduce((sum, i) => sum + i.quantity * i.unitCost, 0);
 
   return (
-    <RoleGuard allowed={canViewPurchases} message="Purchases are only accessible to Managers and Admins.">
+    <RoleGuard allowed={canViewPurchases} message="Your role does not include purchase access.">
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">

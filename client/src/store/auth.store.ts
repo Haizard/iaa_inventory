@@ -1,17 +1,26 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-interface User {
+export interface RoleInfo {
+  id: string;
+  name: string;
+  description?: string | null;
+  permissions: string[];
+  isSystem: boolean;
+}
+
+export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: 'ADMIN' | 'MANAGER' | 'STAFF';
+  role: RoleInfo;
 }
 
 interface AuthState {
-  user: User | null;
+  user: AuthUser | null;
   token: string | null;
-  setAuth: (user: User, token: string) => void;
+  setAuth: (user: AuthUser, token: string) => void;
+  setUser: (user: AuthUser) => void;
   logout: () => void;
   isAdmin: () => boolean;
   isManager: () => boolean;
@@ -26,12 +35,23 @@ export const useAuthStore = create<AuthState>()(
         localStorage.setItem('token', token);
         set({ user, token });
       },
+      setUser: (user) => set({ user }),
       logout: () => {
         localStorage.removeItem('token');
         set({ user: null, token: null });
       },
-      isAdmin: () => get().user?.role === 'ADMIN',
-      isManager: () => ['ADMIN', 'MANAGER'].includes(get().user?.role || ''),
+      isAdmin: () =>
+        Boolean(
+          get().user?.role?.permissions?.some((permission) =>
+            ['roles.create', 'roles.edit', 'roles.delete'].includes(permission)
+          )
+        ),
+      isManager: () =>
+        Boolean(
+          get().user?.role?.permissions?.some((permission) =>
+            ['products.edit', 'users.edit', 'reports.view'].includes(permission)
+          )
+        ),
     }),
     { name: 'auth-storage' }
   )

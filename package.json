@@ -1,7 +1,7 @@
 {
-  "name": "iaa-inventory",
+  "name": "midrock-inventory",
   "version": "1.0.0",
-  "description": "IAA Inventory Management System",
+  "description": "Midrock Hardware \u2014 inventory and supply platform (public storefront + staff console)",
   "scripts": {
     "build": "npm install --include=dev --prefix server && npm run build --prefix server && npm install --include=dev --prefix client && npm run build --prefix client",
     "start": "node server/dist/index.js"

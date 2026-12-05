@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, MagnifyingGlass, PencilSimple, Trash, Warning, Package } from '@phosphor-icons/react';
+import { Plus, MagnifyingGlass, PencilSimple, Trash, Warning, Package, Barcode, Printer } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -27,6 +27,7 @@ import api from '@/lib/api';
 import { formatCurrency, cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/use-permissions';
+import BarcodeLabel from '@/components/BarcodeLabel';
 
 const optionalNumber = z.preprocess(
   (value) => (value === '' || value === null || value === undefined ? undefined : value),
@@ -104,6 +105,8 @@ export default function ProductsPage() {
   const [lowStock, setLowStock] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editProduct, setEditProduct] = useState<any>(null);
+  const [labelProduct, setLabelProduct] = useState<any>(null);
+  const [copies, setCopies] = useState(1);
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ['products', search, lowStock],
@@ -126,6 +129,7 @@ export default function ProductsPage() {
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers'],
     queryFn: () => api.get('/suppliers').then((r) => r.data),
+    enabled: perms.canCreateProduct || perms.canEditProduct,
   });
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<FormInput, any, FormData>({
@@ -162,6 +166,27 @@ export default function ProductsPage() {
       toast({ title: 'Product deleted' });
     },
     onError: (err: any) => toast({ title: err.response?.data?.message || 'Error', variant: 'destructive' }),
+  });
+
+  const generateCodeMutation = useMutation({
+    mutationFn: () => api.post('/products/barcodes/generate'),
+    onSuccess: (res) => {
+      setValue('barcode', res.data.barcode, { shouldDirty: true });
+      toast({ title: 'Barcode generated', description: res.data.barcode });
+    },
+    onError: () => toast({ title: 'Unable to generate barcode', variant: 'destructive' }),
+  });
+
+  const generateMissingMutation = useMutation({
+    mutationFn: () => api.post('/products/barcodes/generate-missing'),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['products'] });
+      toast({
+        title: 'Barcodes generated',
+        description: res.data.updated ? `${res.data.updated} product(s) updated` : 'All products already have a barcode',
+      });
+    },
+    onError: () => toast({ title: 'Unable to generate barcodes', variant: 'destructive' }),
   });
 
   const openEdit = (product: any) => {
@@ -261,14 +286,26 @@ export default function ProductsPage() {
           <h1 className="text-2xl font-bold text-white">Products</h1>
           <p className="text-sm text-white/50 mt-0.5">Manage your product inventory</p>
         </div>
-        {perms.canCreateProduct && (
-          <button
-            onClick={openCreate}
-            className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all"
-          >
-            <Plus size={20} weight="bold" /> Add Product
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {perms.canEditProduct && (
+            <button
+              onClick={() => generateMissingMutation.mutate()}
+              disabled={generateMissingMutation.isPending}
+              className="flex items-center gap-2 px-4 h-9 rounded-xl text-sm font-semibold border border-white/10 text-white/60 hover:text-white hover:bg-white/8 transition-all disabled:opacity-50"
+            >
+              <Barcode size={18} weight="bold" />
+              {generateMissingMutation.isPending ? 'Generating…' : 'Generate missing barcodes'}
+            </button>
+          )}
+          {perms.canCreateProduct && (
+            <button
+              onClick={openCreate}
+              className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all"
+            >
+              <Plus size={20} weight="bold" /> Add Product
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
@@ -312,6 +349,7 @@ export default function ProductsPage() {
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Image</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Name</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">SKU</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Barcode</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Category</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Brand</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Stock</TableHead>
@@ -324,7 +362,7 @@ export default function ProductsPage() {
             <TableBody>
               {products.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10}>
+                  <TableCell colSpan={11}>
                     <div className="flex flex-col items-center justify-center py-16 text-white/25">
                       <Package size={48} weight="bold" className="mb-3 opacity-40" />
                       <p className="text-sm">No products found</p>
@@ -351,6 +389,13 @@ export default function ProductsPage() {
                       <span className="font-semibold text-white/90">{product.name}</span>
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{product.sku}</TableCell>
+                    <TableCell className="py-3 px-6 text-sm">
+                      {product.barcode ? (
+                        <span className="font-mono text-[11px] text-blue-200/80">{product.barcode}</span>
+                      ) : (
+                        <span className="text-white/20">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{product.category?.name}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{product.brand?.name || <span className="text-white/20">—</span>}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
@@ -371,6 +416,15 @@ export default function ProductsPage() {
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm text-right">
                       <div className="flex justify-end gap-1.5">
+                        {product.barcode && (
+                          <button
+                            onClick={() => { setLabelProduct(product); setCopies(1); }}
+                            title="Print barcode label"
+                            className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-blue-400 hover:bg-blue-500/10 border border-white/8 transition-all"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         {perms.canEditProduct && (
                           <button
                             onClick={() => openEdit(product)}
@@ -425,7 +479,18 @@ export default function ProductsPage() {
                   </div>
                   <div>
                     <label className="text-xs font-medium text-white/60 mb-1.5 block">Barcode</label>
-                    <input {...register('barcode')} placeholder="Optional barcode" className="input-glass h-10 w-full rounded-xl px-3 text-sm" />
+                    <div className="flex gap-1.5">
+                      <input {...register('barcode')} placeholder="Auto-generated if blank" className="input-glass h-10 min-w-0 flex-1 rounded-xl px-3 text-sm" />
+                      <button
+                        type="button"
+                        onClick={() => generateCodeMutation.mutate()}
+                        disabled={generateCodeMutation.isPending}
+                        title="Generate a unique barcode"
+                        className="h-10 w-10 shrink-0 rounded-xl flex items-center justify-center text-blue-300 border border-blue-400/25 bg-blue-500/10 hover:bg-blue-500/20 transition-all disabled:opacity-50"
+                      >
+                        <Barcode className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="text-xs font-medium text-white/60 mb-1.5 block">Product Type</label>
@@ -648,6 +713,60 @@ export default function ProductsPage() {
               </button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Barcode label print dialog */}
+      <Dialog open={Boolean(labelProduct)} onOpenChange={(open) => !open && setLabelProduct(null)}>
+        <DialogContent className="glass-heavy rounded-2xl border-white/10 shadow-2xl p-0 overflow-hidden text-white max-w-xl mx-4">
+          <div className="flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <div>
+              <h2 className="text-lg font-bold text-white">Product barcode label</h2>
+              <p className="text-xs text-white/45 mt-0.5">Print and attach to the product or shelf</p>
+            </div>
+          </div>
+          {labelProduct && (
+            <div className="px-6 py-5">
+              <div className="max-h-[50vh] overflow-y-auto">
+                <BarcodeLabel
+                  product={{
+                    name: labelProduct.name,
+                    sku: labelProduct.sku,
+                    barcode: labelProduct.barcode,
+                    price: labelProduct.price,
+                  }}
+                  copies={copies}
+                />
+              </div>
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+                <label className="flex items-center gap-2 text-xs text-white/50">
+                  Copies
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={copies}
+                    onChange={(e) => setCopies(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
+                    className="h-9 w-16 rounded-xl border border-white/10 bg-white/5 px-2 text-sm text-white"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setLabelProduct(null)}
+                  className="h-9 px-4 rounded-xl text-sm font-medium text-white/60 hover:text-white hover:bg-white/10 border border-white/10"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="btn-glow flex items-center gap-2 h-9 px-4 rounded-xl text-sm font-semibold text-white"
+                >
+                  <Printer className="h-4 w-4" /> Print labels
+                </button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

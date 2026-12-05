@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import api from '@/lib/api';
 import {
   Gear, FileText, GitBranch, Database, MonitorPlay,
   Download, CheckCircle, BookOpen, Shield, CloudArrowDown,
@@ -24,8 +26,62 @@ interface DocItem {
   fn: () => void;
 }
 
+interface RoleSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  isSystem: boolean;
+  _count: { users: number };
+}
+
+const PERMISSION_LABELS: Record<string, string> = {
+  'dashboard.full': 'Full dashboard',
+  'products.read': 'View products',
+  'products.create': 'Create products',
+  'products.edit': 'Edit products',
+  'products.delete': 'Delete products',
+  'categories.read': 'View categories',
+  'categories.create': 'Create categories',
+  'categories.edit': 'Edit categories',
+  'categories.delete': 'Delete categories',
+  'suppliers.read': 'View suppliers',
+  'suppliers.create': 'Create suppliers',
+  'suppliers.edit': 'Edit suppliers',
+  'suppliers.delete': 'Delete suppliers',
+  'sales.read': 'View sales',
+  'sales.create': 'Record sales',
+  'sales.edit': 'Update sales',
+  'customers.read': 'View customers',
+  'customers.create': 'Create customers',
+  'customers.edit': 'Edit customers',
+  'customers.delete': 'Delete customers',
+  'purchases.read': 'View purchases',
+  'purchases.create': 'Create purchases',
+  'invoices.read': 'View invoices',
+  'invoices.create': 'Create invoices',
+  'invoices.edit': 'Edit invoices',
+  'invoices.delete': 'Delete invoices',
+  'reports.view': 'View reports',
+  'users.read': 'View users',
+  'users.create': 'Create users',
+  'users.edit': 'Edit users',
+  'users.delete': 'Delete users',
+  'roles.read': 'View roles',
+  'roles.create': 'Create roles',
+  'roles.edit': 'Edit roles',
+  'roles.delete': 'Delete roles',
+  'settings.manage': 'Manage settings',
+};
+
 export default function SettingsPage() {
-  const { canManageUsers } = usePermissions();
+  const { canManageSettings, canViewRoles } = usePermissions();
+  const rolesQuery = useQuery({
+    queryKey: ['roles'],
+    queryFn: () => api.get('/roles').then((response) => response.data as RoleSummary[]),
+    enabled: canViewRoles || canManageSettings,
+  });
+  const roles = rolesQuery.data ?? [];
   const [downloading, setDownloading] = useState<string | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
 
@@ -91,7 +147,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <RoleGuard allowed={canManageUsers} message="Settings are only accessible to Admins.">
+    <RoleGuard allowed={canManageSettings} message="Your role does not include settings access.">
       <div className="space-y-6 max-w-4xl">
 
         {/* Header */}
@@ -123,12 +179,12 @@ export default function SettingsPage() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
             {[
-              { label: 'Project', value: 'IAA Inventory Management System' },
-              { label: 'Group', value: 'Group No. 86' },
-              { label: 'Institution', value: 'Institute of Accountancy Arusha' },
+              { label: 'System', value: 'Midrock Inventory Management' },
+              { label: 'Division', value: 'Operations & Warehouse' },
+              { label: 'Company', value: 'Midrock Hardware Ltd' },
               { label: 'Stack', value: 'React + Node.js + PostgreSQL' },
               { label: 'ORM', value: 'Prisma v5' },
-              { label: 'Deployment', value: 'Vercel + Supabase' },
+              { label: 'Deployment', value: 'Vercel + PostgreSQL' },
             ].map(item => (
               <div key={item.label} className="glass rounded-xl p-2">
                 <p className="text-[9px] font-bold uppercase tracking-widest text-white/30 mb-1">{item.label}</p>
@@ -146,13 +202,13 @@ export default function SettingsPage() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-2 gap-2 text-xs">
             {[
-              ['Authentication', 'JWT-based login with role guards (Admin / Manager / Staff)'],
+              ['Authentication', 'JWT-based login with admin-defined roles and granular permissions'],
               ['POS / Sales', 'Point-of-sale with cart, discounts, payment methods, receipt generation'],
               ['Purchases', 'Purchase order management with supplier tracking and stock updates'],
               ['Inventory', 'Products, categories, brands with stock level monitoring'],
               ['Customers', 'Customer master with sales history linkage'],
               ['Reports', 'Sales, Purchases and Stock reports with CSV & PDF export'],
-              ['Users', 'User management with role-based access control'],
+              ['Users', 'User management with custom roles and permission-based access control'],
               ['Documents', 'Auto-generated system diagrams downloadable as PDF'],
             ].map(([mod, desc]) => (
               <div key={mod} className="flex gap-3 p-2 glass rounded-xl">
@@ -166,48 +222,52 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Role Permissions */}
-          <div className="glass rounded-2xl p-4">
+        {/* Role Permissions — read straight from the roles table */}
+        <div className="glass rounded-2xl p-5">
           <div className="flex items-center gap-3 mb-4">
             <Shield className="h-5 w-5 text-rose-400" />
-            <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Role Permissions</h2>
+            <div>
+              <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Roles &amp; Permissions</h2>
+              <p className="text-[11px] text-white/35 mt-0.5">
+                {roles.length} role{roles.length === 1 ? '' : 's'} configured. Edit them under Roles in the sidebar.
+              </p>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                  <th className="text-left py-2 px-3 text-white/40 font-bold uppercase tracking-widest">Permission</th>
-                  {['Admin','Manager','Staff'].map(r => (
-                    <th key={r} className="py-2 px-3 text-white/60 font-bold">{r}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ['Manage Users',    true,  false, false],
-                  ['Manage Products', true,  true,  false],
-                  ['View Reports',    true,  true,  false],
-                  ['Purchases',       true,  true,  false],
-                  ['Record Sales',    true,  true,  true ],
-                  ['Customers',       true,  true,  false],
-                  ['Dashboard Full',  true,  true,  false],
-                  ['Settings',        true,  false, false],
-                ].map(([perm, ...vals], i) => (
-                  <tr key={String(perm)} style={{ background: i%2===0?'rgba(255,255,255,0.02)':'transparent' }}>
-                    <td className="py-2 px-3 text-white/60">{String(perm)}</td>
-                    {(vals as boolean[]).map((v, vi) => (
-                      <td key={vi} className="py-2 px-3 text-center">
-                        {v
-                          ? <span className="badge-success text-[10px] font-bold px-2 py-0.5 rounded-full">Yes</span>
-                          : <span className="badge-danger text-[10px] font-bold px-2 py-0.5 rounded-full">No</span>
-                        }
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+
+          {rolesQuery.isLoading ? (
+            <div className="h-24 animate-pulse rounded-xl bg-white/5" />
+          ) : (
+            <div className="space-y-2">
+              {roles.map((role) => (
+                <div key={role.id} className="glass rounded-xl p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white/85">{role.name}</span>
+                      {role.isSystem && (
+                        <span className="text-[9px] font-bold uppercase tracking-widest text-rose-300/80">System</span>
+                      )}
+                      <span className="text-[10px] text-white/35">{role._count.users} user{role._count.users === 1 ? '' : 's'}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-white/35">{role.permissions.length} permissions</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {role.permissions.length === 0 ? (
+                      <span className="text-[10px] text-white/25">No access granted</span>
+                    ) : (
+                      role.permissions.map((permission) => (
+                        <span
+                          key={permission}
+                          className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-medium text-white/50"
+                        >
+                          {PERMISSION_LABELS[permission] ?? permission}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Documentation Downloads */}

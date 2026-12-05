@@ -1,11 +1,11 @@
 import { Router, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import prisma from '../lib/prisma';
-import { authenticate, requireManagerForWrite, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireManagerForWrite);
+router.use(requireModule('suppliers'));
 
 router.get('/', async (_req: AuthRequest, res: Response): Promise<void> => {
   try {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, PencilSimple, Trash, Shield, Eye, EyeSlash } from '@phosphor-icons/react';
+import { Plus, PencilSimple, Trash, Shield, Eye, EyeSlash, UsersThree } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -20,26 +20,43 @@ import { useAuthStore } from '@/store/auth.store';
 import { usePermissions } from '@/hooks/use-permissions';
 import RoleGuard from '@/components/RoleGuard';
 
+interface RoleOption {
+  id: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+  permissions: string[];
+  _count: { users: number };
+}
+
 const createSchema = z.object({
   name: z.string().min(1, 'Required'),
   email: z.string().email('Invalid email'),
   password: z.string().min(6, 'Min 6 characters'),
-  role: z.enum(['ADMIN', 'MANAGER', 'STAFF']),
+  roleId: z.string().min(1, 'Choose a role'),
 });
 
 const editSchema = z.object({
   name: z.string().min(1, 'Required'),
-  role: z.enum(['ADMIN', 'MANAGER', 'STAFF']),
+  roleId: z.string().min(1, 'Choose a role'),
   password: z.string().optional(),
 });
 
 type CreateForm = z.infer<typeof createSchema>;
 type EditForm = z.infer<typeof editSchema>;
 
+function roleBadgeClass(role: { name: string; isSystem: boolean } | undefined): string {
+  if (!role) return 'badge-success text-[10px] font-bold px-2.5 py-1 rounded-full';
+  if (role.isSystem) return 'badge-danger text-[10px] font-bold px-2.5 py-1 rounded-full';
+  if (role.name === 'Manager') return 'badge-info text-[10px] font-bold px-2.5 py-1 rounded-full';
+  if (role.name === 'Staff') return 'badge-success text-[10px] font-bold px-2.5 py-1 rounded-full';
+  return 'text-[10px] font-bold px-2.5 py-1 rounded-full border';
+}
+
 export default function UsersPage() {
   const qc = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
-  const { canManageUsers } = usePermissions();
+  const { canViewUsers, canCreateUser, canEditUser, canDeleteUser } = usePermissions();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editUser, setEditUser] = useState<any>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -49,9 +66,20 @@ export default function UsersPage() {
     queryFn: () => api.get('/users').then((r) => r.data),
   });
 
+  const { data: roles = [] } = useQuery({
+    queryKey: ['roles'],
+    queryFn: () => api.get('/roles').then((r) => r.data as RoleOption[]),
+  });
+
+  const defaultRoleId =
+    roles.find((role) => role.name === 'Staff')?.id ??
+    roles.find((role) => !role.isSystem)?.id ??
+    roles[0]?.id ??
+    '';
+
   const createForm = useForm<CreateForm>({
     resolver: zodResolver(createSchema),
-    defaultValues: { role: 'STAFF' },
+    defaultValues: { roleId: '' },
   });
 
   const editForm = useForm<EditForm>({
@@ -62,6 +90,7 @@ export default function UsersPage() {
     mutationFn: (data: CreateForm) => api.post('/users', data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['roles'] });
       setDialogOpen(false);
       createForm.reset();
       toast({ title: 'User created' });
@@ -74,6 +103,7 @@ export default function UsersPage() {
     mutationFn: ({ id, data }: { id: string; data: EditForm }) => api.put(`/users/${id}`, data),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['roles'] });
       setDialogOpen(false);
       setEditUser(null);
       editForm.reset();
@@ -87,6 +117,7 @@ export default function UsersPage() {
     mutationFn: (id: string) => api.delete(`/users/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['roles'] });
       toast({ title: 'User deleted' });
     },
     onError: (err: any) =>
@@ -95,44 +126,40 @@ export default function UsersPage() {
 
   const openEdit = (u: any) => {
     setEditUser(u);
-    editForm.reset({ name: u.name, role: u.role, password: '' });
+    editForm.reset({ name: u.name, roleId: u.role?.id ?? '', password: '' });
     setDialogOpen(true);
   };
 
   const openCreate = () => {
     setEditUser(null);
-    createForm.reset({ name: '', email: '', password: '', role: 'STAFF' });
+    createForm.reset({ name: '', email: '', password: '', roleId: defaultRoleId });
     setDialogOpen(true);
-  };
-
-  const roleBadge = (role: string) => {
-    if (role === 'ADMIN') return 'badge-danger text-[10px] font-bold px-2.5 py-1 rounded-full';
-    if (role === 'MANAGER') return 'badge-info text-[10px] font-bold px-2.5 py-1 rounded-full';
-    return 'badge-success text-[10px] font-bold px-2.5 py-1 rounded-full';
   };
 
   const stats = {
     total: users.length,
-    admins: users.filter((u: any) => u.role === 'ADMIN').length,
-    managers: users.filter((u: any) => u.role === 'MANAGER').length,
-    staff: users.filter((u: any) => u.role === 'STAFF').length,
+    administrators: users.filter((u: any) => u.role?.isSystem).length,
+    roles: roles.length,
+    nonAdmins: users.filter((u: any) => !u.role?.isSystem).length,
   };
 
   return (
-    <RoleGuard allowed={canManageUsers} message="Only Admins can manage users.">
+    <RoleGuard allowed={canViewUsers} message="Your role does not include access to users.">
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-white">User Management</h1>
-            <p className="text-xs text-white/50 mt-0.5">Manage system users and their roles</p>
+            <p className="text-xs text-white/50 mt-0.5">Create users and assign them a role</p>
           </div>
-          <button
-            onClick={openCreate}
-            className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all"
-          >
-            <Plus className="h-4 w-4" /> Add User
-          </button>
+          {canCreateUser && (
+            <button
+              onClick={openCreate}
+              className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all"
+            >
+              <Plus className="h-4 w-4" /> Add User
+            </button>
+          )}
         </div>
 
         {/* Stats */}
@@ -152,17 +179,17 @@ export default function UsersPage() {
                 <Shield className="h-5 w-5 text-rose-400" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-white">{stats.admins}</p>
-            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Admins</p>
+            <p className="text-2xl font-bold text-white">{stats.administrators}</p>
+            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Administrators</p>
           </div>
           <div className="glass glass-orange rounded-2xl p-5 hover-lift">
             <div className="flex items-start justify-between mb-4">
               <div className="h-11 w-11 rounded-2xl bg-orange-500/20 flex items-center justify-center">
-                <Shield className="h-5 w-5 text-orange-400" />
+                <UsersThree className="h-5 w-5 text-orange-400" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-white">{stats.managers}</p>
-            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Managers</p>
+            <p className="text-2xl font-bold text-white">{stats.roles}</p>
+            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Roles</p>
           </div>
           <div className="glass glass-emerald rounded-2xl p-5 hover-lift">
             <div className="flex items-start justify-between mb-4">
@@ -170,8 +197,8 @@ export default function UsersPage() {
                 <Shield className="h-5 w-5 text-emerald-400" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-white">{stats.staff}</p>
-            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Staff</p>
+            <p className="text-2xl font-bold text-white">{stats.nonAdmins}</p>
+            <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Non-admin Users</p>
           </div>
         </div>
 
@@ -211,24 +238,28 @@ export default function UsersPage() {
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{u.email}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
-                      <span className={roleBadge(u.role)}>{u.role}</span>
+                      <span className={roleBadgeClass(u.role)}>{u.role?.name ?? 'Unassigned'}</span>
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{formatDate(u.createdAt)}</TableCell>
                     <TableCell className="py-3 px-6 text-right">
                       <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => openEdit(u)}
-                          className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-blue-400 hover:bg-blue-500/10 border border-white/8 transition-all"
-                        >
-                          <PencilSimple className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          disabled={u.id === currentUser?.id}
-                          onClick={() => deleteMutation.mutate(u.id)}
-                          className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-rose-400 hover:bg-rose-500/10 border border-white/8 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <Trash className="h-3.5 w-3.5" />
-                        </button>
+                        {canEditUser && (
+                          <button
+                            onClick={() => openEdit(u)}
+                            className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-blue-400 hover:bg-blue-500/10 border border-white/8 transition-all"
+                          >
+                            <PencilSimple className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {canDeleteUser && (
+                          <button
+                            disabled={u.id === currentUser?.id}
+                            onClick={() => deleteMutation.mutate(u.id)}
+                            className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-rose-400 hover:bg-rose-500/10 border border-white/8 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            <Trash className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -266,18 +297,24 @@ export default function UsersPage() {
                   <div>
                     <label className="text-[11px] font-medium text-white/60 mb-1.5 block">Role *</label>
                     <Select
-                      defaultValue={editUser.role}
-                      onValueChange={(v) => editForm.setValue('role', v as any)}
+                      value={editForm.watch('roleId')}
+                      disabled={editUser.id === currentUser?.id}
+                      onValueChange={(v) => editForm.setValue('roleId', v)}
                     >
-                      <SelectTrigger className="input-glass h-9 rounded-xl border-0 text-white/80">
-                        <SelectValue />
+                      <SelectTrigger className="input-glass h-9 rounded-xl border-0 text-white/80 disabled:opacity-50">
+                        <SelectValue placeholder="Choose a role" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ADMIN">Admin</SelectItem>
-                        <SelectItem value="MANAGER">Manager</SelectItem>
-                        <SelectItem value="STAFF">Staff</SelectItem>
+                        {roles.map((role) => (
+                          <SelectItem key={role.id} value={role.id}>
+                            {role.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    {editUser.id === currentUser?.id && (
+                      <p className="text-[10px] text-white/30 mt-1">You cannot change your own role.</p>
+                    )}
                   </div>
                   <div className="col-span-2">
                     <label className="text-[11px] font-medium text-white/60 mb-1.5 block">
@@ -298,6 +335,9 @@ export default function UsersPage() {
                         {showPassword ? <EyeSlash className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
+                    {editForm.formState.errors.password && (
+                      <p className="text-xs text-rose-400 mt-1">{editForm.formState.errors.password.message}</p>
+                    )}
                   </div>
                 </div>
                 <div className="px-6 py-4 flex justify-end gap-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -339,7 +379,7 @@ export default function UsersPage() {
                     <input
                       {...createForm.register('email')}
                       type="email"
-                      placeholder="user@inventory.com"
+                      placeholder="user@midrock.co.tz"
                       className="input-glass h-9 w-full rounded-xl px-3 text-xs"
                     />
                     {createForm.formState.errors.email && (
@@ -369,16 +409,24 @@ export default function UsersPage() {
                   </div>
                   <div>
                     <label className="text-[11px] font-medium text-white/60 mb-1.5 block">Role *</label>
-                    <Select defaultValue="STAFF" onValueChange={(v) => createForm.setValue('role', v as any)}>
+                    <Select
+                      value={createForm.watch('roleId')}
+                      onValueChange={(v) => createForm.setValue('roleId', v)}
+                    >
                       <SelectTrigger className="input-glass h-9 rounded-xl border-0 text-white/80">
-                        <SelectValue />
+                        <SelectValue placeholder="Choose a role" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ADMIN">Admin</SelectItem>
-                        <SelectItem value="MANAGER">Manager</SelectItem>
-                        <SelectItem value="STAFF">Staff</SelectItem>
+                        {roles.map((role) => (
+                          <SelectItem key={role.id} value={role.id}>
+                            {role.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
+                    {createForm.formState.errors.roleId && (
+                      <p className="text-xs text-rose-400 mt-1">{createForm.formState.errors.roleId.message}</p>
+                    )}
                   </div>
                 </div>
                 <div className="px-6 py-4 flex justify-end gap-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>

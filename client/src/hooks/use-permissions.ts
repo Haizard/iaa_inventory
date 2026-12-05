@@ -1,132 +1,155 @@
 import { useAuthStore } from '@/store/auth.store';
 
-type Role = 'ADMIN' | 'MANAGER' | 'STAFF';
-
 export interface Permissions {
-  // Navigation visibility
-  canViewReports: boolean;
-  canViewUsers: boolean;
-  canViewPurchases: boolean;
+  /** Role name, e.g. "Administrator", "Manager", "Staff" or a custom role. */
+  role: string;
+  roleId: string;
+  isSystemRole: boolean;
+  permissions: string[];
+  can: (permission: string) => boolean;
 
-  // Action permissions
+  // Navigation / page visibility
+  canViewProducts: boolean;
+  canViewCategories: boolean;
+  canViewSuppliers: boolean;
+  canViewSales: boolean;
+  canViewCustomers: boolean;
+  canViewPurchases: boolean;
+  canViewReports: boolean;
+  canViewInvoices: boolean;
+  canViewUsers: boolean;
+  canViewRoles: boolean;
+  canManageSettings: boolean;
+
+  // Products
   canCreateProduct: boolean;
   canEditProduct: boolean;
   canDeleteProduct: boolean;
 
+  // Categories
   canCreateCategory: boolean;
   canEditCategory: boolean;
   canDeleteCategory: boolean;
 
+  // Suppliers
   canCreateSupplier: boolean;
   canEditSupplier: boolean;
   canDeleteSupplier: boolean;
 
+  // Sales
   canCreateSale: boolean;
+  canEditSale: boolean;
 
-  canCreatePurchase: boolean;
-
+  // Customers
   canCreateCustomer: boolean;
   canEditCustomer: boolean;
   canDeleteCustomer: boolean;
 
-  canManageUsers: boolean;
+  // Purchases
+  canCreatePurchase: boolean;
+
+  // Invoices
+  canCreateInvoice: boolean;
+  canEditInvoice: boolean;
+  canDeleteInvoice: boolean;
+
+  // Users
+  canCreateUser: boolean;
+  canEditUser: boolean;
+  canDeleteUser: boolean;
+
+  // Roles
+  canCreateRole: boolean;
+  canEditRole: boolean;
+  canDeleteRole: boolean;
 
   // Dashboard detail level
   dashboardLevel: 'full' | 'limited';
-
-  role: Role;
 }
 
-const PERMISSIONS: Record<Role, Permissions> = {
-  ADMIN: {
-    canViewReports: true,
-    canViewUsers: true,
-    canViewPurchases: true,
-
-    canCreateProduct: true,
-    canEditProduct: true,
-    canDeleteProduct: true,
-
-    canCreateCategory: true,
-    canEditCategory: true,
-    canDeleteCategory: true,
-
-    canCreateSupplier: true,
-    canEditSupplier: true,
-    canDeleteSupplier: true,
-
-    canCreateSale: true,
-    canCreatePurchase: true,
-
-    canCreateCustomer: true,
-    canEditCustomer: true,
-    canDeleteCustomer: true,
-
-    canManageUsers: true,
-    dashboardLevel: 'full',
-    role: 'ADMIN',
-  },
-
-  MANAGER: {
-    canViewReports: true,
-    canViewUsers: false,
-    canViewPurchases: true,
-
-    canCreateProduct: true,
-    canEditProduct: true,
-    canDeleteProduct: true,
-
-    canCreateCategory: true,
-    canEditCategory: true,
-    canDeleteCategory: true,
-
-    canCreateSupplier: true,
-    canEditSupplier: true,
-    canDeleteSupplier: true,
-
-    canCreateSale: true,
-    canCreatePurchase: true,
-
-    canCreateCustomer: true,
-    canEditCustomer: true,
-    canDeleteCustomer: true,
-
-    canManageUsers: false,
-    dashboardLevel: 'full',
-    role: 'MANAGER',
-  },
-
-  STAFF: {
-    canViewReports: false,
-    canViewUsers: false,
-    canViewPurchases: false,
-
-    canCreateProduct: false,
-    canEditProduct: false,
-    canDeleteProduct: false,
-
-    canCreateCategory: false,
-    canEditCategory: false,
-    canDeleteCategory: false,
-
-    canCreateSupplier: false,
-    canEditSupplier: false,
-    canDeleteSupplier: false,
-
-    canCreateSale: true,    // staff CAN record sales
-    canCreatePurchase: false,
-
-    canCreateCustomer: false,
-    canEditCustomer: false,
-    canDeleteCustomer: false,
-
-    canManageUsers: false,
-    dashboardLevel: 'limited',
-    role: 'STAFF',
-  },
-};
-
 export function usePermissions(): Permissions {
-  const role = (useAuthStore((s) => s.user?.role) ?? 'STAFF') as Role;
-  return PERMISSIONS[role];
+  const user = useAuthStore((state) => state.user);
+
+  // Defensive: persisted sessions created before dynamic roles may still hold
+  // `role` as a plain string. They get refreshed from /auth/me on navigation.
+  const rawRole = user?.role as unknown;
+  const roleName =
+    typeof rawRole === 'string'
+      ? rawRole
+      : typeof rawRole === 'object' && rawRole !== null && 'name' in rawRole
+        ? String((rawRole as { name?: unknown }).name ?? 'Staff')
+        : 'Staff';
+  const roleId =
+    typeof rawRole === 'object' && rawRole !== null && 'id' in rawRole
+      ? String((rawRole as { id?: unknown }).id ?? '')
+      : '';
+  const isSystemRole =
+    typeof rawRole === 'object' && rawRole !== null && 'isSystem' in rawRole
+      ? Boolean((rawRole as { isSystem?: unknown }).isSystem)
+      : false;
+
+  const permissions =
+    typeof rawRole === 'object' &&
+    rawRole !== null &&
+    'permissions' in rawRole &&
+    Array.isArray((rawRole as { permissions?: unknown }).permissions)
+      ? ((rawRole as { permissions: string[] }).permissions)
+      : [];
+
+  const can = (permission: string) => permissions.includes(permission);
+
+  return {
+    role: roleName,
+    roleId,
+    isSystemRole,
+    permissions,
+    can,
+
+    canViewProducts: can('products.read'),
+    canViewCategories: can('categories.read'),
+    canViewSuppliers: can('suppliers.read'),
+    canViewSales: can('sales.read'),
+    canViewCustomers: can('customers.read'),
+    canViewPurchases: can('purchases.read'),
+    canViewReports: can('reports.view'),
+    canViewInvoices: can('invoices.read'),
+    canViewUsers: can('users.read'),
+    canViewRoles: can('roles.read'),
+    canManageSettings: can('settings.manage'),
+
+    canCreateProduct: can('products.create'),
+    canEditProduct: can('products.edit'),
+    canDeleteProduct: can('products.delete'),
+
+    canCreateCategory: can('categories.create'),
+    canEditCategory: can('categories.edit'),
+    canDeleteCategory: can('categories.delete'),
+
+    canCreateSupplier: can('suppliers.create'),
+    canEditSupplier: can('suppliers.edit'),
+    canDeleteSupplier: can('suppliers.delete'),
+
+    canCreateSale: can('sales.create'),
+    canEditSale: can('sales.edit'),
+
+    canCreateCustomer: can('customers.create'),
+    canEditCustomer: can('customers.edit'),
+    canDeleteCustomer: can('customers.delete'),
+
+    canCreatePurchase: can('purchases.create'),
+
+    canCreateInvoice: can('invoices.create'),
+    canEditInvoice: can('invoices.edit'),
+    canDeleteInvoice: can('invoices.delete'),
+
+    canCreateUser: can('users.create'),
+    canEditUser: can('users.edit'),
+    canDeleteUser: can('users.delete'),
+
+    canCreateRole: can('roles.create'),
+    canEditRole: can('roles.edit'),
+    canDeleteRole: can('roles.delete'),
+
+    dashboardLevel: can('dashboard.full') ? 'full' : 'limited',
+  };
 }

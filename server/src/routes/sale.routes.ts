@@ -1,9 +1,10 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
-import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
+router.use(requireModule('sales'));
 
 // GET /api/sales
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {

@@ -1,10 +1,10 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
-import { authenticate, requireManager, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireManager); // Only Manager and Admin can create purchases
+router.use(requireModule('purchases'));
 
 // GET /api/purchases
 router.get('/', async (_req: AuthRequest, res: Response): Promise<void> => {

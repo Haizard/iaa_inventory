@@ -1,9 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   MagnifyingGlass, ShoppingCart, CreditCard, Money, DeviceMobile,
-  User, X, Package, Receipt, Clock, Tag, Trash, Download, Printer,
+  User, X, Package, Receipt, Clock, Tag, Trash, Download, Printer, Barcode, Camera,
 } from '@phosphor-icons/react';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -14,6 +14,7 @@ import { toast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { generateSaleReceipt, printReceiptHtml } from '@/lib/pdf';
+import BarcodeScanner from '@/components/BarcodeScanner';
 
 interface CartItem {
   productId: string;
@@ -66,6 +67,11 @@ export default function SalesPage() {
   const [lastSale,  setLastSale] = useState<any>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
+  const scannerBufferRef = useRef('');
+  const lastKeyAtRef = useRef(0);
 
   const { data: products   = [] } = useQuery({ queryKey: ['products'],   queryFn: () => api.get('/products').then(r => r.data) });
   const { data: categories = [] } = useQuery({ queryKey: ['categories'], queryFn: () => api.get('/categories').then(r => r.data) });
@@ -74,7 +80,9 @@ export default function SalesPage() {
   const filtered = useMemo(() =>
     (products as any[]).filter(p =>
       (activeCat === 'ALL' || p.categoryId === activeCat) &&
-      (p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase()))
+      (p.name.toLowerCase().includes(search.toLowerCase()) ||
+       p.sku.toLowerCase().includes(search.toLowerCase()) ||
+       String(p.barcode ?? '').toLowerCase().includes(search.toLowerCase()))
     ), [products, activeCat, search]);
 
   const subtotal    = cart.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
@@ -83,17 +91,76 @@ export default function SalesPage() {
   const change      = Number(amtPaid) - total;
   const cartCount   = cart.reduce((s, i) => s + i.quantity, 0);
 
-  const addToCart = (p: any) => {
+  const addToCart = useCallback((p: any) => {
     if (p.quantity === 0) return;
     setCart(prev => {
       const ex = prev.find(i => i.productId === p.id);
       if (ex) {
         if (ex.quantity >= p.quantity) { toast({ title: `Only ${p.quantity} in stock`, variant: 'destructive' }); return prev; }
-        return prev.map(i => i.productId === p.id ? { ...i, quantity: i.quantity + 1 } : i);
+        return prev.map(i => i.productId === p.id ? { ...i, quantity: i.quantity + 1, stock: p.quantity } : i);
       }
       return [...prev, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, unitPrice: Number(p.price), stock: p.quantity, imageUrl: p.imageUrl || undefined }];
     });
-  };
+  }, []);
+
+  /** Look up a scanned/typed code and add the fresh stock-aware product to the cart. */
+  const lookupAndAdd = useCallback(async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    try {
+      const { data: product } = await api.get(`/products/barcode/${encodeURIComponent(code)}`);
+      if (product.status !== 'ACTIVE' || !product.canBeSold) {
+        toast({ title: `${product.name} is not currently sellable`, variant: 'destructive' });
+        return;
+      }
+      if (product.quantity <= 0) {
+        toast({ title: `${product.name} is out of stock`, variant: 'destructive' });
+        return;
+      }
+      addToCart(product);
+      toast({
+        title: `Added ${product.name}`,
+        description: `${product.quantity} ${product.unit || 'pcs'} left in stock · ${formatCurrency(product.price)}`,
+      });
+    } catch (err: any) {
+      toast({
+        title: err.response?.data?.message || `No product found for ${code}`,
+        variant: 'destructive',
+      });
+    }
+  }, [addToCart]);
+
+  // Keyboard-wedge scanners behave like a very fast keyboard and usually send
+  // Enter at the end. Capture that outside form fields so cashiers do not have
+  // to click a specific input before scanning.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target === barcodeInputRef.current) return;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      ) return;
+
+      if (event.key === 'Enter') {
+        const buffered = scannerBufferRef.current.trim();
+        if (buffered.length >= 3) {
+          event.preventDefault();
+          void lookupAndAdd(buffered);
+        }
+        scannerBufferRef.current = '';
+        return;
+      }
+      if (event.key.length === 1) {
+        const now = Date.now();
+        if (now - lastKeyAtRef.current > 250) scannerBufferRef.current = '';
+        lastKeyAtRef.current = now;
+        scannerBufferRef.current += event.key;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lookupAndAdd]);
 
   const removeItem = (id: string) => {
     setCart(prev => prev.filter(i => i.productId !== id));
@@ -339,6 +406,16 @@ export default function SalesPage() {
 
   return (
     <div className="flex flex-col md:flex-row h-full gap-3 overflow-hidden">
+      {/* ── Barcode scanner (camera) ─────────────────────────── */}
+      {scanOpen && (
+        <BarcodeScanner
+          continuous
+          title="Scan products into cart"
+          onDetected={(code) => { void lookupAndAdd(code); }}
+          onClose={() => setScanOpen(false)}
+        />
+      )}
+
       {/* ── Receipt Modal ─────────────────────────────────────── */}
       {receiptOpen && lastSale && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
@@ -385,17 +462,41 @@ export default function SalesPage() {
 
         {/* top bar */}
         <div className="flex items-center gap-3 px-4 py-3 shrink-0" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-          <div className="relative flex-1">
-            <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
-            <input type="text" placeholder="Search name or SKU…" value={search} onChange={e => setSearch(e.target.value)}
-              className="input-glass h-9 w-full rounded-xl pl-9 pr-3 text-sm" />
+          <div className="flex-1 space-y-2">
+            <div className="relative">
+              <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
+              <input type="text" placeholder="Search name, SKU or barcode…" value={search} onChange={e => setSearch(e.target.value)}
+                className="input-glass h-9 w-full rounded-xl pl-9 pr-3 text-sm" />
+            </div>
+            <div className="relative">
+              <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-blue-300/70" />
+              <input
+                ref={barcodeInputRef}
+                value={barcodeInput}
+                onChange={e => setBarcodeInput(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void lookupAndAdd(barcodeInput);
+                    setBarcodeInput('');
+                  }
+                }}
+                placeholder="Scan or type barcode, then Enter"
+                className="input-glass h-9 w-full rounded-xl pl-9 pr-3 text-sm"
+              />
+            </div>
           </div>
+          <button onClick={() => setScanOpen(true)} title="Scan with camera"
+            className="flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-semibold text-blue-200/80 hover:text-white transition-all shrink-0"
+            style={{ background: 'rgba(59,130,246,0.14)', border: '1px solid rgba(59,130,246,0.3)' }}>
+            <Camera className="h-4 w-4" /> <span className="hidden sm:inline">Scan</span>
+          </button>
           <button onClick={() => setMobileCartOpen(true)} className="md:hidden flex items-center gap-2 px-3 h-9 rounded-xl text-xs font-semibold text-white/50 hover:text-white transition-all shrink-0"
             style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.10)' }}>
             <ShoppingCart className="h-4 w-4" />
             {cartCount > 0 && <span className="text-[11px] font-bold">{cartCount}</span>}
           </button>
-          <button onClick={() => navigate('/sales/history')}
+          <button onClick={() => navigate('/admin/sales/history')}
             className="flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-semibold text-white/50 hover:text-white transition-all shrink-0"
             style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.10)' }}>
             <Clock className="h-3.5 w-3.5" /> Order History

@@ -12,8 +12,11 @@ import saleRoutes from './routes/sale.routes';
 import purchaseRoutes from './routes/purchase.routes';
 import dashboardRoutes from './routes/dashboard.routes';
 import userRoutes from './routes/user.routes';
+import roleRoutes from './routes/roles.routes';
+import invoiceRoutes from './routes/invoice.routes';
 import customerRoutes from './routes/customer.routes';
 import reportRoutes from './routes/report.routes';
+import publicRoutes from './routes/public.routes';
 
 dotenv.config();
 
@@ -25,6 +28,9 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || true, credentials: true }));
 app.use(express.json());
 app.use(morgan('dev'));
 
+// Public storefront (no auth)
+app.use('/api/public', publicRoutes);
+
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
@@ -35,6 +41,8 @@ app.use('/api/sales', saleRoutes);
 app.use('/api/purchases', purchaseRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/roles', roleRoutes);
+app.use('/api/invoices', invoiceRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/reports', reportRoutes);
 

@@ -1,19 +1,54 @@
 import prisma from './lib/prisma';
 import bcrypt from 'bcryptjs';
+import { DEFAULT_ROLE_SEEDS } from './lib/permissions';
+import { assignMissingBarcodes } from './lib/barcode-assignment';
+
+async function seedRoles() {
+  const byName: Record<string, { id: string }> = {};
+
+  for (const definition of Object.values(DEFAULT_ROLE_SEEDS)) {
+    const role = await prisma.role.upsert({
+      where: { name: definition.name },
+      // The system Administrator role is always kept complete. Other roles are
+      // left alone once they exist so admin customisations survive a reseed.
+      update: definition.isSystem
+        ? {
+            description: definition.description,
+            permissions: [...definition.permissions],
+            isSystem: true,
+          }
+        : {},
+      create: {
+        name: definition.name,
+        description: definition.description,
+        permissions: [...definition.permissions],
+        isSystem: definition.isSystem,
+      },
+    });
+    byName[definition.name] = role;
+  }
+
+  return byName;
+}
 
 async function main() {
   console.log('🌱 Seeding database...');
+
+  const roles = await seedRoles();
+  const administrator = roles[DEFAULT_ROLE_SEEDS.administrator.name];
+  const manager = roles[DEFAULT_ROLE_SEEDS.manager.name];
+  const staff = roles[DEFAULT_ROLE_SEEDS.staff.name];
 
   // Admin user
   const adminPassword = await bcrypt.hash('admin123', 12);
   await prisma.user.upsert({
     where: { email: 'admin@inventory.com' },
-    update: {},
+    update: { roleId: administrator.id },
     create: {
       name: 'Admin User',
       email: 'admin@inventory.com',
       password: adminPassword,
-      role: 'ADMIN',
+      roleId: administrator.id,
     },
   });
 
@@ -21,12 +56,12 @@ async function main() {
   const managerPassword = await bcrypt.hash('manager123', 12);
   await prisma.user.upsert({
     where: { email: 'manager@inventory.com' },
-    update: {},
+    update: { roleId: manager.id },
     create: {
       name: 'Manager User',
       email: 'manager@inventory.com',
       password: managerPassword,
-      role: 'MANAGER',
+      roleId: manager.id,
     },
   });
 
@@ -34,12 +69,12 @@ async function main() {
   const staffPassword = await bcrypt.hash('staff123', 12);
   await prisma.user.upsert({
     where: { email: 'staff@inventory.com' },
-    update: {},
+    update: { roleId: staff.id },
     create: {
       name: 'Staff User',
       email: 'staff@inventory.com',
       password: staffPassword,
-      role: 'STAFF',
+      roleId: staff.id,
     },
   });
 
@@ -207,6 +242,8 @@ async function main() {
     }),
   ]);
 
+  const barcodeCount = await assignMissingBarcodes();
+  console.log(`🏷️  Barcodes assigned: ${barcodeCount}`);
   console.log('✅ Seed complete!');
   console.log('📧 Admin:   admin@inventory.com   / admin123');
   console.log('📧 Manager: manager@inventory.com / manager123');

@@ -1,47 +1,90 @@
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   House, Package, Tag, Building, ShoppingCart,
-  TrendUp, SignOut, List, X, Users, UserGear, ChartBar, Gear,
+  TrendUp, SignOut, List, X, Users, UserGear, ChartBar, Gear, ShieldCheck, Receipt,
 } from '@phosphor-icons/react';
-import iaaLogo from '@/assets/iaa-logo.jpeg';
-import { useState } from 'react';
+import midrockLogo from '@/assets/midrock-logo.jpg';
+import { useEffect, useState } from 'react';
 import { useAuthStore } from '@/store/auth.store';
 import { usePermissions } from '@/hooks/use-permissions';
+import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 export default function Layout() {
   const navigate  = useNavigate();
   const location  = useLocation();
-  const { user, logout } = useAuthStore();
+  const { user, token, logout, setUser } = useAuthStore();
   const perms     = usePermissions();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const isPOS     = location.pathname === '/sales';
+  const isPOS     = location.pathname === '/admin/sales';
 
-  const handleLogout = () => { logout(); navigate('/login'); };
+  const handleLogout = () => { logout(); navigate('/admin/login'); };
+
+  // Keep the signed-in user's permissions fresh: an admin may have changed
+  // this user's role while the session was open.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    api
+      .get('/auth/me')
+      .then((response) => {
+        if (!cancelled) setUser(response.data);
+      })
+      .catch(() => {
+        /* a 401 is handled globally */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, location.pathname, setUser]);
 
   const mainNav = [
-    { to: '/',           label: 'Dashboard',   icon: House, end: true },
-    { to: '/products',   label: 'Products',    icon: Package,         end: false },
-    { to: '/categories', label: 'Categories',  icon: Tag,             end: false },
-    { to: '/suppliers',  label: 'Suppliers',   icon: Building,       end: false },
-    { to: '/sales',      label: 'POS / Sales', icon: TrendUp,      end: false },
-    ...(perms.canViewPurchases ? [{ to: '/purchases', label: 'Purchases', icon: ShoppingCart, end: false }] : []),
-    { to: '/customers',  label: 'Customers',   icon: Users,           end: false },
-    ...(perms.canViewReports  ? [{ to: '/reports',   label: 'Reports',   icon: ChartBar, end: false }] : []),
+    { to: '/admin', label: 'Dashboard', icon: House, end: true },
+    ...(perms.canViewProducts
+      ? [{ to: '/admin/products', label: 'Products', icon: Package, end: false }]
+      : []),
+    ...(perms.canViewCategories
+      ? [{ to: '/admin/categories', label: 'Categories', icon: Tag, end: false }]
+      : []),
+    ...(perms.canViewSuppliers
+      ? [{ to: '/admin/suppliers', label: 'Suppliers', icon: Building, end: false }]
+      : []),
+    ...(perms.canViewSales
+      ? [{ to: '/admin/sales', label: 'POS / Sales', icon: TrendUp, end: false }]
+      : []),
+    ...(perms.canViewInvoices
+      ? [{ to: '/admin/invoices', label: 'Invoices', icon: Receipt, end: false }]
+      : []),
+    ...(perms.canViewPurchases
+      ? [{ to: '/admin/purchases', label: 'Purchases', icon: ShoppingCart, end: false }]
+      : []),
+    ...(perms.canViewCustomers
+      ? [{ to: '/admin/customers', label: 'Customers', icon: Users, end: false }]
+      : []),
+    ...(perms.canViewReports
+      ? [{ to: '/admin/reports', label: 'Reports', icon: ChartBar, end: false }]
+      : []),
   ];
 
-  const adminNav = perms.canManageUsers
-    ? [
-        { to: '/users',    label: 'Users',    icon: UserGear,  end: false },
-        { to: '/settings', label: 'Settings', icon: Gear, end: false },
-      ]
-    : [];
+  const adminNav = [
+    ...(perms.canViewUsers
+      ? [{ to: '/admin/users', label: 'Users', icon: UserGear, end: false }]
+      : []),
+    ...(perms.canViewRoles
+      ? [{ to: '/admin/roles', label: 'Roles', icon: ShieldCheck, end: false }]
+      : []),
+    ...(perms.canManageSettings
+      ? [{ to: '/admin/settings', label: 'Settings', icon: Gear, end: false }]
+      : []),
+  ];
 
-  const roleBg: Record<string, string> = {
-    ADMIN:   'bg-rose-500/15   border-rose-500/30   text-rose-300',
-    MANAGER: 'bg-blue-500/15   border-blue-500/30   text-blue-300',
-    STAFF:   'bg-emerald-500/15 border-emerald-500/30 text-emerald-300',
-  };
+  const roleBadgeClass = perms.isSystemRole
+    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+    : perms.role === 'Manager'
+      ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+      : perms.role === 'Staff'
+        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+        : 'bg-violet-500/15 border-violet-500/30 text-violet-300';
 
   const NavItem = ({ to, label, icon: Icon, end, onNav }: any) => (
     <NavLink to={to} end={end} onClick={onNav}
@@ -79,11 +122,11 @@ export default function Layout() {
       <div className="flex items-center gap-3 px-5 py-6" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
         <div className="h-10 w-10 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center"
           style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', boxShadow: '0 4px 16px rgba(99,102,241,0.3)' }}>
-          <img src={iaaLogo} alt="IAA Logo" className="h-full w-full object-cover" />
+          <img src={midrockLogo} alt="Midrock Hardware" className="h-full w-full object-cover" />
         </div>
         <div>
-          <p className="font-bold text-white text-sm leading-none tracking-wide">Inventory IMS</p>
-          <p className="text-[11px] text-white/30 mt-1">IAA — Group 86</p>
+          <p className="font-bold text-white text-sm leading-none tracking-wide">Midrock IMS</p>
+          <p className="text-[11px] text-white/30 mt-1">Hardware · Operations</p>
         </div>
       </div>
 
@@ -110,7 +153,7 @@ export default function Layout() {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-white/90 truncate leading-none">{user?.name}</p>
-            <span className={cn('inline-block text-[9px] font-bold px-1.5 py-0.5 rounded-full border mt-1', roleBg[perms.role])}>
+            <span className={cn('inline-block text-[9px] font-bold px-1.5 py-0.5 rounded-full border mt-1', roleBadgeClass)}>
               {perms.role}
             </span>
           </div>
@@ -157,8 +200,8 @@ export default function Layout() {
             className="h-8 w-8 rounded-xl flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 transition-all">
             <List size={20} weight="bold" />
           </button>
-          <span className="font-bold text-white/90 text-sm flex-1">Inventory IMS</span>
-          <span className={cn('text-[9px] font-bold px-2 py-1 rounded-full border', roleBg[perms.role])}>{perms.role}</span>
+          <span className="font-bold text-white/90 text-sm flex-1">Midrock IMS</span>
+          <span className={cn('text-[9px] font-bold px-2 py-1 rounded-full border', roleBadgeClass)}>{perms.role}</span>
         </header>
 
         <main className={cn(

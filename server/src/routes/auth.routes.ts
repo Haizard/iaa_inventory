@@ -7,48 +7,35 @@ import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 
+const USER_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  createdAt: true,
+  role: {
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      permissions: true,
+      isSystem: true,
+    },
+  },
+} as const;
+
+const signToken = (user: { id: string; email: string }) =>
+  jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET as string, {
+    expiresIn: '7d',
+  });
+
 // POST /api/auth/register
-router.post(
-  '/register',
-  [
-    body('name').notEmpty().trim(),
-    body('email').isEmail().normalizeEmail(),
-    body('password').isLength({ min: 6 }),
-  ],
-  async (req: Request, res: Response): Promise<void> => {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      res.status(400).json({ errors: errors.array() });
-      return;
-    }
-
-    const { name, email, password, role } = req.body;
-
-    try {
-      const existing = await prisma.user.findUnique({ where: { email } });
-      if (existing) {
-        res.status(409).json({ message: 'Email already in use' });
-        return;
-      }
-
-      const hashed = await bcrypt.hash(password, 12);
-      const user = await prisma.user.create({
-        data: { name, email, password: hashed, role: role || 'STAFF' },
-        select: { id: true, name: true, email: true, role: true, createdAt: true },
-      });
-
-      const token = jwt.sign(
-        { id: user.id, email: user.email, role: user.role },
-        process.env.JWT_SECRET as string,
-        { expiresIn: '7d' }
-      );
-
-      res.status(201).json({ token, user });
-    } catch (err) {
-      res.status(500).json({ message: 'Server error' });
-    }
-  }
-);
+// Self-registration is disabled: accounts are created by an administrator so
+// that every account is attached to a deliberate role.
+router.post('/register', (_req: Request, res: Response): void => {
+  res.status(403).json({
+    message: 'Self-registration is disabled. Ask an administrator to create your account.',
+  });
+});
 
 // POST /api/auth/login
 router.post(
@@ -64,7 +51,10 @@ router.post(
     const { email, password } = req.body;
 
     try {
-      const user = await prisma.user.findUnique({ where: { email } });
+      const user = await prisma.user.findUnique({
+        where: { email },
+        select: { ...USER_SELECT, password: true },
+      });
       if (!user) {
         res.status(401).json({ message: 'Invalid credentials' });
         return;
@@ -76,15 +66,15 @@ router.post(
         return;
       }
 
-      const token = jwt.sign(
-        { id: user.id, email: user.email, role: user.role },
-        process.env.JWT_SECRET as string,
-        { expiresIn: '7d' }
-      );
-
       res.json({
-        token,
-        user: { id: user.id, name: user.name, email: user.email, role: user.role },
+        token: signToken(user),
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          createdAt: user.createdAt,
+          role: user.role,
+        },
       });
     } catch {
       res.status(500).json({ message: 'Server error' });
@@ -92,13 +82,17 @@ router.post(
   }
 );
 
-// GET /api/auth/me
+// GET /api/auth/me — refreshed on navigation so permission changes apply live
 router.get('/me', authenticate, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user?.id },
-      select: { id: true, name: true, email: true, role: true, createdAt: true },
+      select: USER_SELECT,
     });
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
     res.json(user);
   } catch {
     res.status(500).json({ message: 'Server error' });

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Package, ShoppingCart, TrendUp, Users, Warning, ShieldCheck, ArrowUp } from '@phosphor-icons/react';
+import { Package, ShoppingCart, TrendUp, Users, Warning, ShieldCheck, ArrowUp, Receipt, FileText } from '@phosphor-icons/react';
 import api from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -32,7 +33,8 @@ const StatCard = ({ title, value, sub, icon: Icon, glassClass, iconBg, iconColor
 );
 
 export default function DashboardPage() {
-  const { dashboardLevel, canViewPurchases, canViewReports, role } = usePermissions();
+  const perms = usePermissions();
+  const { dashboardLevel, canViewPurchases, canViewReports, role, isSystemRole } = perms;
   const user = useAuthStore((s) => s.user);
 
   const { data: stats, isLoading } = useQuery({
@@ -51,11 +53,13 @@ export default function DashboardPage() {
     </div>
   );
 
-  const roleBadge: Record<string, string> = {
-    ADMIN:   'glass-rose   text-rose-300',
-    MANAGER: 'glass-blue   text-blue-300',
-    STAFF:   'glass-emerald text-emerald-300',
-  };
+  const roleBadgeClass = isSystemRole
+    ? 'glass-rose text-rose-300'
+    : role === 'Manager'
+      ? 'glass-blue text-blue-300'
+      : role === 'Staff'
+        ? 'glass-emerald text-emerald-300'
+        : 'glass-violet text-violet-300';
 
   return (
     <div className="space-y-6">
@@ -70,20 +74,63 @@ export default function DashboardPage() {
           </h1>
           <p className="text-xs text-white/50 mt-1">Here's what's happening in your inventory today.</p>
         </div>
-        <div className={cn('flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border backdrop-blur-sm', roleBadge[role])}>
+        <div className={cn('flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border backdrop-blur-sm', roleBadgeClass)}>
           <ShieldCheck size={16} weight="bold" />{role}
         </div>
       </div>
 
-      {/* ══ STAFF view ══ */}
+      {/* ── Invoicing quick actions ── */}
+      {perms.canViewInvoices && (
+        <div
+          className="glass flex flex-wrap items-center gap-3 rounded-2xl p-4"
+          style={{ background: 'linear-gradient(135deg,rgba(99,102,241,0.14),rgba(59,130,246,0.08))', borderColor: 'rgba(99,102,241,0.22)' }}
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-500/20">
+            <Receipt size={21} weight="bold" className="text-indigo-300" />
+          </div>
+          <div className="mr-auto">
+            <p className="text-sm font-semibold text-white">Invoices &amp; Proformas</p>
+            <p className="text-xs text-white/45">
+              Quote a client with a proforma, then convert it into an invoice when they accept.
+            </p>
+          </div>
+          {perms.canCreateInvoice ? (
+            <>
+              <Link
+                to="/admin/invoices?new=PROFORMA"
+                className="flex h-9 items-center gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-all hover:bg-amber-500/15"
+              >
+                <FileText size={16} /> New Proforma
+              </Link>
+              <Link
+                to="/admin/invoices?new=INVOICE"
+                className="btn-glow flex h-9 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white transition-all"
+              >
+                <Receipt size={16} /> New Invoice
+              </Link>
+            </>
+          ) : (
+            <Link
+              to="/admin/invoices"
+              className="flex h-9 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-semibold text-white/70 transition-all hover:bg-white/10 hover:text-white"
+            >
+              <ArrowUp size={14} className="rotate-45" /> Open invoices
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* ══ Limited view — built from the role's actual permissions ══ */}
       {dashboardLevel === 'limited' && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-2">
             {[
-              { title: 'Record Sales', desc: 'As staff, you can record sales transactions for customers.', accentClass: 'glass-blue', iconBg: 'bg-blue-500/20', iconColor: 'text-blue-400', icon: TrendUp,
-                steps: ['Go to POS / Sales in the sidebar','Tap a product to add it to cart','Set quantity and payment method','Hit Charge to complete the sale'] },
-              { title: 'View Inventory', desc: 'Browse products, categories, suppliers and customers.', accentClass: 'glass-emerald', iconBg: 'bg-emerald-500/20', iconColor: 'text-emerald-400', icon: Package,
-                steps: ['View available products & stock levels','Check product categories','View supplier information','Browse customer records'] },
+              ...(perms.canCreateSale ? [{ title: 'Record Sales', desc: 'Process counter sales for customers.', accentClass: 'glass-blue', iconBg: 'bg-blue-500/20', iconColor: 'text-blue-400', icon: TrendUp,
+                steps: ['Go to POS / Sales in the sidebar','Tap a product to add it to cart','Set quantity and payment method','Hit Charge to complete the sale'] }] : []),
+              ...(perms.canViewProducts ? [{ title: 'View Inventory', desc: 'Browse the products and stock levels you have access to.', accentClass: 'glass-emerald', iconBg: 'bg-emerald-500/20', iconColor: 'text-emerald-400', icon: Package,
+                steps: ['View available products & stock levels','Check product categories','View supplier information','Browse customer records'] }] : []),
+              ...(perms.canCreatePurchase ? [{ title: 'Receive Stock', desc: 'Record supplier deliveries and update stock levels.', accentClass: 'glass-orange', iconBg: 'bg-orange-500/20', iconColor: 'text-orange-400', icon: ShoppingCart,
+                steps: ['Go to Purchases in the sidebar','Create a purchase for a supplier','Add the products received','Mark the purchase as received'] }] : []),
             ].map((c) => (
               <div key={c.title} className={cn('glass rounded-2xl p-5 hover-lift', c.accentClass)}>
                 <div className="flex items-center gap-3 mb-3">
@@ -109,7 +156,7 @@ export default function DashboardPage() {
             {[
               { label: 'Total Products',  value: stats?.totalProducts ?? 0,              icon: Package,       glassClass: 'glass-blue',   iconBg: 'bg-blue-500/20',   iconColor: 'text-blue-400' },
                 { label: 'Low Stock Items', value: stats?.lowStockProducts?.length ?? 0,   icon: Warning, glassClass: 'glass-amber',  iconBg: 'bg-amber-500/20',  iconColor: 'text-amber-400' },
-              { label: 'Customers',       value: stats?.totalSuppliers ?? 0,             icon: Users,         glassClass: 'glass-violet', iconBg: 'bg-violet-500/20', iconColor: 'text-violet-400' },
+              { label: 'Customers',       value: stats?.totalCustomers ?? 0,              icon: Users,         glassClass: 'glass-violet', iconBg: 'bg-violet-500/20', iconColor: 'text-violet-400' },
             ].map((c) => (
               <StatCard key={c.label} title={c.label} value={c.value} icon={c.icon}
                 glassClass={c.glassClass} iconBg={c.iconBg} iconColor={c.iconColor} />
@@ -118,7 +165,7 @@ export default function DashboardPage() {
         </>
       )}
 
-      {/* ══ ADMIN / MANAGER view ══ */}
+      {/* ══ Full overview ══ */}
       {dashboardLevel === 'full' && (
         <>
           {/* KPI cards */}

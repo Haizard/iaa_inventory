@@ -53,7 +53,7 @@ export default function OrderHistoryPage() {
       {/* page header */}
       <div className="flex items-center gap-4">
         <button
-          onClick={() => navigate('/sales')}
+          onClick={() => navigate('/admin/sales')}
           className="flex items-center gap-2 text-sm text-white/50 hover:text-white transition font-medium"
         >
           <ArrowLeft size={20} weight="bold" /> Back to POS

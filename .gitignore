@@ -6,3 +6,8 @@ build/
 .vscode/
 .DS_Store
 npm-debug.log*
+
+# local tooling / runtime logs (not part of the app)
+.tools/
+.logs/
+.workbuddy-ai/

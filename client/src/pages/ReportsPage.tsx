@@ -429,7 +429,7 @@ function StockReport() {
 // Main Reports Page
 // ─────────────────────────────────────────────────
 export default function ReportsPage() {
-  const { canViewReports, role } = usePermissions();
+  const { canViewReports, canViewPurchases } = usePermissions();
   const [tab, setTab] = useState<ReportTab>('sales');
   const today       = new Date().toISOString().split('T')[0];
   const firstOfYear = `${new Date().getFullYear()}-01-01`;
@@ -438,12 +438,12 @@ export default function ReportsPage() {
 
   const tabs: { key: ReportTab; label: string; icon: React.ElementType }[] = [
     { key: 'sales',     label: 'Sales Report',     icon: TrendUp },
-    ...(role !== 'STAFF' ? [{ key: 'purchases' as ReportTab, label: 'Purchases Report', icon: ShoppingCart }] : []),
+    ...(canViewPurchases ? [{ key: 'purchases' as ReportTab, label: 'Purchases Report', icon: ShoppingCart }] : []),
     { key: 'stock',     label: 'Stock Report',     icon: Package },
   ];
 
   return (
-    <RoleGuard allowed={canViewReports} message="Reports are only available to Managers and Admins.">
+    <RoleGuard allowed={canViewReports} message="Your role does not include report access.">
       <div className="space-y-6">
 
         {/* header */}
@@ -510,7 +510,7 @@ export default function ReportsPage() {
 
         {/* report content */}
         {tab === 'sales'     && <SalesReport     from={from} to={to} />}
-        {tab === 'purchases' && <PurchasesReport from={from} to={to} />}
+        {tab === 'purchases' && canViewPurchases && <PurchasesReport from={from} to={to} />}
         {tab === 'stock'     && <StockReport />}
       </div>
     </RoleGuard>

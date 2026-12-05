@@ -25,7 +25,7 @@ function getLogoDataUrl(): Promise<string> {
       resolve(canvas.toDataURL('image/jpeg'));
     };
     img.onerror = () => resolve('');
-    img.src = '/iaa-logo.jpeg';
+    img.src = '/midrock-logo.jpg';
   });
 }
 
@@ -49,11 +49,11 @@ function drawHeader(doc: jsPDF, logoData: string, title: string, subtitle: strin
   doc.setTextColor(...C.text);
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.text('IAA Inventory IMS', logoData ? 40 : 14, 17);
+  doc.text('Midrock Hardware', logoData ? 40 : 14, 17);
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...C.muted);
-  doc.text('Group 86 — Institute of Accountancy Arusha', logoData ? 40 : 14, 24);
+  doc.text('Inventory & Supply — Arusha, Tanzania', logoData ? 40 : 14, 24);
 
   // right-side title block
   doc.setFillColor(...C.accentAlt);
@@ -84,7 +84,7 @@ function drawFooter(doc: jsPDF) {
   doc.setTextColor(...C.muted);
   doc.setFont('helvetica', 'normal');
   doc.text(`Generated: ${new Date().toLocaleString()}`, 14, H - 5);
-  doc.text('IAA Inventory IMS — Group 86', W / 2, H - 5, { align: 'center' });
+  doc.text('Midrock Hardware — Inventory', W / 2, H - 5, { align: 'center' });
   doc.text(`Page ${doc.getCurrentPageInfo().pageNumber}`, W - 14, H - 5, { align: 'right' });
 }
 
@@ -447,8 +447,8 @@ export function printReceiptHtml(sale: any) {
     .total { font-weight:bold; font-size:13px; }
     .footer { text-align:center; font-size:10px; color:#888; margin-top:12px; }
   </style></head><body>
-  <h2>IAA Inventory IMS</h2>
-  <p>Group 86 — Institute of Accountancy Arusha</p>
+  <h2>Midrock Hardware</h2>
+  <p>Inventory &amp; Supply — Arusha, Tanzania</p>
   <hr/>
   <p><strong>Invoice:</strong> ${sale.invoiceNo}</p>
   <p><strong>Date:</strong> ${new Date(sale.createdAt).toLocaleString()}</p>
@@ -470,4 +470,374 @@ export function printReceiptHtml(sale: any) {
   win.document.close();
   win.focus();
   setTimeout(() => { win.print(); }, 400);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVOICES & PROFORMA INVOICES
+// ─────────────────────────────────────────────────────────────────────────────
+
+const INK: [number, number, number] = [17, 24, 39];
+const BRAND: [number, number, number] = [43, 75, 255];
+const SOFT: [number, number, number] = [107, 114, 128];
+const LINE: [number, number, number] = [226, 232, 240];
+const LIGHT: [number, number, number] = [246, 248, 252];
+
+export interface InvoiceDocument {
+  number: string;
+  type: 'PROFORMA' | 'INVOICE';
+  status: string;
+  customerName: string;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  customerAddress?: string | null;
+  issueDate: string | Date;
+  dueDate?: string | Date | null;
+  validUntil?: string | Date | null;
+  currency?: string | null;
+  subtotal: number | string;
+  discountAmount?: number | string | null;
+  taxRate?: number | string | null;
+  taxAmount?: number | string | null;
+  totalAmount: number | string;
+  amountPaid?: number | string | null;
+  paymentMethod?: string | null;
+  notes?: string | null;
+  terms?: string | null;
+  items: {
+    name: string;
+    description?: string | null;
+    quantity: number | string;
+    unit?: string | null;
+    unitPrice: number | string;
+    subtotal: number | string;
+  }[];
+}
+
+const invoiceStatusStyle: Record<string, { label: string; color: [number, number, number]; bg: [number, number, number] }> = {
+  DRAFT:     { label: 'DRAFT',     color: [100, 116, 139], bg: [241, 245, 249] },
+  ISSUED:    { label: 'ISSUED',    color: [37, 99, 235],   bg: [219, 234, 254] },
+  PAID:      { label: 'PAID',      color: [4, 120, 87],    bg: [209, 250, 229] },
+  CANCELLED: { label: 'CANCELLED', color: [185, 28, 28],   bg: [254, 226, 226] },
+  CONVERTED: { label: 'CONVERTED', color: [79, 70, 229],   bg: [224, 231, 255] },
+};
+
+const invoiceMoney = (value: number | string | null | undefined, currency = 'TZS') =>
+  `${currency} ${Number(value ?? 0).toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
+
+const invoiceDate = (value: string | Date | null | undefined) =>
+  value
+    ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '—';
+
+function buildInvoiceDoc(invoice: InvoiceDocument): Promise<jsPDF> {
+  return getLogoDataUrl().then((logoData) => {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const W = doc.internal.pageSize.getWidth();
+    const H = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const contentW = W - margin * 2;
+    const currency = invoice.currency || 'TZS';
+    const isProforma = invoice.type === 'PROFORMA';
+
+    const drawPageChrome = (page: number) => {
+      // top accent
+      doc.setFillColor(...BRAND);
+      doc.rect(0, 0, W, 4, 'F');
+
+      // footer
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.3);
+      doc.line(margin, H - 18, W - margin, H - 18);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...SOFT);
+      doc.text('Midrock Hardware Ltd · Njiro Road, Arusha, Tanzania', margin, H - 11);
+      doc.text('+255 712 000 000 · sales@midrockhardware.co.tz', margin, H - 7);
+      doc.text(`Page ${page}`, W - margin, H - 7, { align: 'right' });
+    };
+
+    drawPageChrome(1);
+
+    // ── Brand header ──
+    if (logoData) {
+      try { doc.addImage(logoData, 'JPEG', margin, 12, 20, 20); } catch { /* skip */ }
+    }
+    const textX = logoData ? margin + 25 : margin;
+    doc.setTextColor(...INK);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.text('Midrock Hardware Ltd', textX, 20);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SOFT);
+    doc.text('Njiro Road, Arusha · Tanzania', textX, 26.5);
+    doc.text('+255 712 000 000 · sales@midrockhardware.co.tz', textX, 31.5);
+
+    // document title (right)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(...BRAND);
+    doc.text(isProforma ? 'PROFORMA INVOICE' : 'INVOICE', W - margin, 21, { align: 'right' });
+    doc.setFontSize(10);
+    doc.setTextColor(...INK);
+    doc.text(invoice.number, W - margin, 28, { align: 'right' });
+
+    const style = invoiceStatusStyle[invoice.status] ?? invoiceStatusStyle.DRAFT;
+    doc.setFillColor(...style.bg);
+    doc.roundedRect(W - margin - 30, 31.5, 30, 7, 2, 2, 'F');
+    doc.setTextColor(...style.color);
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text(style.label, W - margin - 15, 36.4, { align: 'center' });
+
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.4);
+    doc.line(margin, 40, W - margin, 40);
+
+    let y = 50;
+
+    // ── Bill to + meta ──
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...SOFT);
+    doc.text('BILL TO', margin, y);
+
+    doc.setFontSize(11);
+    doc.setTextColor(...INK);
+    doc.text(invoice.customerName || 'Customer', margin, y + 6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...SOFT);
+    let billY = y + 11.5;
+    const billLines = [
+      invoice.customerAddress,
+      invoice.customerPhone,
+      invoice.customerEmail,
+    ].filter(Boolean) as string[];
+    for (const line of billLines) {
+      const wrapped = doc.splitTextToSize(line, 95);
+      doc.text(wrapped, margin, billY);
+      billY += wrapped.length * 4.2;
+    }
+
+    // meta block (right)
+    const metaX = W - margin - 72;
+    const metaLabelX = metaX + 2;
+    const metaValueX = W - margin - 2;
+    const meta: [string, string][] = [
+      ['Issue date', invoiceDate(invoice.issueDate)],
+      [isProforma ? 'Valid until' : 'Due date', invoiceDate(isProforma ? invoice.validUntil : invoice.dueDate)],
+      ['Currency', currency],
+    ];
+
+    let metaY = y - 1;
+    for (const [label, value] of meta) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...SOFT);
+      doc.text(label, metaLabelX, metaY);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...INK);
+      doc.text(value, metaValueX, metaY, { align: 'right' });
+      metaY += 6;
+    }
+
+    y = Math.max(billY, metaY) + 6;
+
+    // ── Items table ──
+    const columns = [
+      { label: '#',        width: 8,  align: 'left'  as const },
+      { label: 'Description', width: 84, align: 'left' as const },
+      { label: 'Qty',      width: 14, align: 'right' as const },
+      { label: 'Unit',     width: 14, align: 'left'  as const },
+      { label: 'Unit price', width: 32, align: 'right' as const },
+      { label: 'Amount',   width: 30, align: 'right' as const },
+    ];
+
+    const drawTableHead = (startY: number) => {
+      doc.setFillColor(...BRAND);
+      doc.rect(margin, startY, contentW, 8, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      let x = margin + 3;
+      for (const column of columns) {
+        doc.text(column.label, column.align === 'right' ? x + column.width - 6 : x, startY + 5.4, {
+          align: column.align,
+        });
+        x += column.width;
+      }
+      return startY + 8;
+    };
+
+    y = drawTableHead(y);
+
+    const ensureSpace = (needed: number) => {
+      if (y + needed <= H - 24) return;
+      drawPageChrome(doc.getNumberOfPages());
+      doc.addPage();
+      drawPageChrome(doc.getNumberOfPages());
+      y = 20;
+      y = drawTableHead(y);
+    };
+
+    invoice.items.forEach((item, index) => {
+      const description = doc.splitTextToSize(item.name || 'Item', 80);
+      const detail = item.description ? doc.splitTextToSize(item.description, 80) : [];
+      const rowHeight = Math.max(8, description.length * 4 + detail.length * 3.4 + 4);
+      ensureSpace(rowHeight);
+
+      if (index % 2 === 0) {
+        doc.setFillColor(...LIGHT);
+        doc.rect(margin, y, contentW, rowHeight, 'F');
+      }
+
+      doc.setTextColor(...INK);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+
+      const cellY = y + 5;
+      doc.text(String(index + 1), margin + 3, cellY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.text(description, margin + 11, cellY);
+      if (detail.length) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(...SOFT);
+        doc.text(detail, margin + 11, cellY + description.length * 4 + 1);
+        doc.setFontSize(8);
+        doc.setTextColor(...INK);
+      }
+
+      const qtyX = margin + 8 + 84;
+      const unitX = qtyX + 14;
+      const priceX = unitX + 14;
+      const amountX = priceX + 32;
+      doc.setFont('helvetica', 'normal');
+      doc.text(Number(item.quantity).toLocaleString(), qtyX + 14 - 6, cellY, { align: 'right' });
+      doc.text(item.unit || 'pcs', unitX, cellY);
+      doc.text(invoiceMoney(item.unitPrice, '').trim(), priceX + 32 - 6, cellY, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.text(invoiceMoney(item.subtotal, '').trim(), amountX + 30 - 6, cellY, { align: 'right' });
+
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.2);
+      doc.line(margin, y + rowHeight, W - margin, y + rowHeight);
+      y += rowHeight;
+    });
+
+    // ── Totals ──
+    ensureSpace(60);
+    y += 6;
+
+    const totalsX = W - margin - 78;
+    const totalsW = 78;
+    const totalRows: [string, string][] = [
+      ['Subtotal', invoiceMoney(invoice.subtotal, currency)],
+    ];
+    if (Number(invoice.discountAmount ?? 0) > 0) {
+      totalRows.push(['Discount', `- ${invoiceMoney(invoice.discountAmount, currency)}`]);
+    }
+    if (Number(invoice.taxRate ?? 0) > 0) {
+      totalRows.push([`VAT (${Number(invoice.taxRate)}%)`, invoiceMoney(invoice.taxAmount, currency)]);
+    }
+
+    for (const [label, value] of totalRows) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...SOFT);
+      doc.text(label, totalsX + 3, y);
+      doc.setTextColor(...INK);
+      doc.text(value, totalsX + totalsW - 3, y, { align: 'right' });
+      y += 6;
+    }
+
+    doc.setFillColor(...BRAND);
+    doc.roundedRect(totalsX, y - 1, totalsW, 10, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text(isProforma ? 'TOTAL' : 'TOTAL DUE', totalsX + 3, y + 5.5);
+    doc.setFontSize(10);
+    doc.text(invoiceMoney(invoice.totalAmount, currency), totalsX + totalsW - 3, y + 5.5, { align: 'right' });
+    y += 12;
+
+    if (!isProforma && invoice.status === 'PAID') {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...SOFT);
+      doc.text('Paid', totalsX + 3, y);
+      doc.setTextColor(...INK);
+      doc.text(invoiceMoney(invoice.amountPaid ?? invoice.totalAmount, currency), totalsX + totalsW - 3, y, {
+        align: 'right',
+      });
+      y += 5;
+      if (invoice.paymentMethod) {
+        doc.setTextColor(...SOFT);
+        doc.text(`Method: ${invoice.paymentMethod}`, totalsX + 3, y);
+        y += 5;
+      }
+    }
+
+    // ── Notes & terms ──
+    y += 4;
+    const notes = invoice.notes?.trim();
+    const terms = invoice.terms?.trim();
+    if (notes || terms) {
+      ensureSpace(30);
+      doc.setDrawColor(...LINE);
+      doc.line(margin, y, W - margin, y);
+      y += 6;
+      const blocks: [string, string][] = [];
+      if (notes) blocks.push(['Notes', notes]);
+      if (terms) blocks.push(['Payment terms', terms]);
+
+      for (const [label, value] of blocks) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...SOFT);
+        doc.text(label.toUpperCase(), margin, y);
+        y += 4.5;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(...INK);
+        const wrapped = doc.splitTextToSize(value, contentW);
+        doc.text(wrapped, margin, y);
+        y += wrapped.length * 4 + 4;
+      }
+    }
+
+    // ── Signature ──
+    ensureSpace(24);
+    y = Math.max(y + 6, H - 42);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...SOFT);
+    doc.text('Prepared by', margin, y);
+    doc.setDrawColor(...LINE);
+    doc.line(margin, y + 8, margin + 55, y + 8);
+    doc.text('Authorised signature / stamp', margin, y + 12);
+    doc.text('Thank you for your business.', W - margin, y + 8, { align: 'right' });
+
+    return doc;
+  });
+}
+
+/** Generate and download an invoice / proforma PDF. */
+export async function generateInvoicePDF(invoice: InvoiceDocument) {
+  const doc = await buildInvoiceDoc(invoice);
+  doc.save(`${invoice.type === 'PROFORMA' ? 'proforma' : 'invoice'}-${invoice.number}.pdf`);
+}
+
+/** Open the invoice PDF in a new tab for printing. Returns the blob URL. */
+export async function printInvoicePDF(invoice: InvoiceDocument) {
+  const doc = await buildInvoiceDoc(invoice);
+  const url = String(doc.output('bloburl'));
+  window.open(url, '_blank');
+  return url;
 }

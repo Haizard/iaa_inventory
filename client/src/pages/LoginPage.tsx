@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Lock, EnvelopeSimple } from '@phosphor-icons/react';
-import iaaLogo from '@/assets/iaa-logo.jpeg';
+import midrockLogo from '@/assets/midrock-logo.jpg';
 import { useAuthStore } from '@/store/auth.store';
 import { toast } from '@/hooks/use-toast';
 import api from '@/lib/api';
@@ -29,7 +29,7 @@ export default function LoginPage() {
     try {
       const res = await api.post('/auth/login', data);
       setAuth(res.data.user, res.data.token);
-      navigate('/');
+      navigate('/admin');
     } catch (err: any) {
       toast({
         title: 'Login failed',
@@ -53,12 +53,12 @@ export default function LoginPage() {
             {/* Logo */}
             <div className="flex flex-col items-center mb-8">
               <img
-                src={iaaLogo}
-                alt="IAA Logo"
+                src={midrockLogo}
+                alt="Midrock Hardware"
                 className="w-20 h-20 rounded-2xl mb-4 shadow-lg object-cover border-2 border-blue-500/30"
               />
-              <h1 className="text-2xl font-bold text-white">Inventory System</h1>
-              <p className="text-sm text-white/50 mt-1">Institute of Accountancy Arusha</p>
+              <h1 className="text-2xl font-bold text-white">Staff Console</h1>
+              <p className="text-sm text-white/50 mt-1">Midrock Hardware · Inventory</p>
             </div>
 
             {/* Form */}
@@ -112,11 +112,18 @@ export default function LoginPage() {
             <p className="text-center text-xs text-white/30 mt-5 rounded-xl px-3 py-2" style={{ background: 'rgba(255,255,255,0.05)' }}>
               Default: <span className="font-medium text-white/50">admin@inventory.com</span> / <span className="font-medium text-white/50">admin123</span>
             </p>
+
+            <a
+              href="/"
+              className="mt-4 block text-center text-xs text-white/35 transition-colors hover:text-white/70"
+            >
+              ← Back to midrockhardware.co.tz
+            </a>
           </div>
         </div>
 
         <p className="text-center text-xs text-white/20 mt-6">
-          © {new Date().getFullYear()} IAA Inventory Management System
+          © {new Date().getFullYear()} Midrock Hardware Ltd — Staff access only
         </p>
       </div>
     </div>

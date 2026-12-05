@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, MagnifyingGlass, PencilSimple, Trash, Users } from '@phosphor-icons/react';
+import { Plus, MagnifyingGlass, PencilSimple, Trash, Users, Receipt } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -207,6 +208,15 @@ export default function CustomersPage() {
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{formatDate(c.createdAt)}</TableCell>
                     <TableCell className="py-3 px-6 text-right">
                       <div className="flex justify-end gap-1.5">
+                        {perms.canCreateInvoice && (
+                          <Link
+                            to={`/admin/invoices?new=INVOICE&customer=${c.id}`}
+                            className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-emerald-400 hover:bg-emerald-500/10 border border-white/8 transition-all"
+                            title="Create an invoice for this customer"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                          </Link>
+                        )}
                         {perms.canEditCustomer && (
                           <button
                             onClick={() => openEdit(c)}
@@ -223,7 +233,7 @@ export default function CustomersPage() {
                             <Trash className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {!perms.canEditCustomer && (
+                        {!perms.canEditCustomer && !perms.canDeleteCustomer && !perms.canCreateInvoice && (
                           <span className="text-xs text-white/30">View only</span>
                         )}
                       </div>

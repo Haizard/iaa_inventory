@@ -6,8 +6,33 @@ const router = Router();
 router.use(authenticate);
 
 // GET /api/dashboard/stats
-router.get('/stats', async (_req: AuthRequest, res: Response): Promise<void> => {
+router.get('/stats', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const hasFullOverview = req.user?.permissions.includes('dashboard.full') ?? false;
+
+    if (!hasFullOverview) {
+      const [totalProducts, totalSuppliers, totalCustomers, lowStockProducts] = await Promise.all([
+        prisma.product.count(),
+        prisma.supplier.count(),
+        prisma.customer.count(),
+        prisma.product.findMany({
+          where: { quantity: { lte: 10 } },
+          select: { id: true, name: true, sku: true, quantity: true, minStock: true },
+          orderBy: { quantity: 'asc' },
+          take: 5,
+        }),
+      ]);
+
+      res.json({
+        limited: true,
+        totalProducts,
+        totalSuppliers,
+        totalCustomers,
+        lowStockProducts,
+      });
+      return;
+    }
+
     const [
       totalProducts,
       totalCategories,
@@ -59,8 +84,17 @@ router.get('/stats', async (_req: AuthRequest, res: Response): Promise<void> => 
 });
 
 // GET /api/dashboard/sales-chart — last 7 days
-router.get('/sales-chart', async (_req: AuthRequest, res: Response): Promise<void> => {
+router.get('/sales-chart', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const canSeeChart =
+      req.user?.permissions.includes('dashboard.full') ||
+      req.user?.permissions.includes('reports.view');
+
+    if (!canSeeChart) {
+      res.status(403).json({ message: 'The sales chart requires dashboard or report access' });
+      return;
+    }
+
     const days = 7;
     const since = new Date();
     since.setDate(since.getDate() - days);

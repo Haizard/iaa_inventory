@@ -1,11 +1,10 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
-import { authenticate, requireReportAccess, AuthRequest } from '../middleware/auth.middleware';
+import { authenticate, requirePermission, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 router.use(authenticate);
-router.use(requireReportAccess);  // STAFF blocked from all reports
-router.use(authenticate);
+router.use(requirePermission('reports.view'));
 
 // GET /api/reports/sales?from=&to=
 router.get('/sales', async (req: AuthRequest, res: Response): Promise<void> => {

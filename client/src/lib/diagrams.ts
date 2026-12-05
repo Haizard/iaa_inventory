@@ -37,7 +37,7 @@ function footer(doc: jsPDF) {
   doc.setFillColor(...BG); doc.rect(0,H-12,W,12,'F');
   doc.setDrawColor(...DIV); doc.line(14,H-12,W-14,H-12);
   doc.setFontSize(7); doc.setTextColor(...MUTED);
-  doc.text('IAA Inventory IMS — Group 86', W/2, H-4, {align:'center'});
+  doc.text('Midrock Hardware — Inventory', W/2, H-4, {align:'center'});
   doc.text(`Generated: ${new Date().toLocaleString()}`, 14, H-4);
 }
 
@@ -78,14 +78,14 @@ export function generateUseCaseDiagram() {
   const doc = new jsPDF({unit:'mm', format:'a3', orientation:'landscape'});
   const W = doc.internal.pageSize.getWidth();
   pageSetup(doc);
-  title(doc,'Use Case Diagram','IAA Inventory Management System — Actor & Use Case Relationships');
+  title(doc,'Use Case Diagram','Midrock Inventory Management System — Actor & Use Case Relationships');
 
   // System boundary
   doc.setDrawColor(...ACC); doc.setLineWidth(1);
   doc.setFillColor(14,20,45);
   doc.roundedRect(70,50,W-140,175,6,6,'FD');
   doc.setFontSize(8); doc.setFont('helvetica','bold'); doc.setTextColor(...ACC);
-  doc.text('«system»  IAA Inventory IMS', W/2, 58, {align:'center'});
+  doc.text('«system»  Midrock Inventory', W/2, 58, {align:'center'});
 
   // Use case ellipses — helper
   const uc = (x:number,y:number,w:number,h:number,label:string, color:[number,number,number]=CARD) => {
