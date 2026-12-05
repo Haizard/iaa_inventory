@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Barcode, Receipt, Sparkle } from '@phosphor-icons/react';
+import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Receipt, Sparkle } from '@phosphor-icons/react';
 import logo from '@/assets/midrock-logo.jpg';
+import AssistantWidget from '@/site/components/AssistantWidget';
 
 const NAV = [
   { to: '/', label: 'Home', end: true },
   { to: '/products', label: 'Products', end: false },
-  { to: '/scan', label: 'Scan product', end: false },
-  { to: '/assistant', label: 'Ask AI', end: false },
   { to: '/about', label: 'About', end: false },
   { to: '/contact', label: 'Contact', end: false },
 ];
@@ -15,6 +14,7 @@ const NAV = [
 export default function SiteLayout() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const location = useLocation();
 
   useEffect(() => {
@@ -74,18 +74,6 @@ export default function SiteLayout() {
 
           <div className="ml-auto flex items-center gap-2">
             <Link
-              to="/assistant"
-              className="hidden items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-sm font-semibold text-emerald-200 transition-all hover:border-emerald-400/45 hover:bg-emerald-500/15 md:inline-flex"
-            >
-              <Sparkle size={16} weight="fill" /> Ask AI
-            </Link>
-            <Link
-              to="/scan"
-              className="hidden items-center gap-2 rounded-lg border border-white/12 bg-white/4 px-3.5 py-2 text-sm font-medium text-white/70 transition-all hover:border-white/25 hover:bg-white/8 hover:text-white sm:inline-flex"
-            >
-              <Barcode size={16} weight="bold" /> Scan
-            </Link>
-            <Link
               to="/portal/login"
               className="hidden items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 px-3.5 py-2 text-sm font-medium text-emerald-200 transition-all hover:border-emerald-400/40 hover:bg-emerald-500/15 sm:inline-flex"
             >
@@ -135,12 +123,16 @@ export default function SiteLayout() {
                 </NavLink>
               ))}
               <div className="mt-2 flex gap-2">
-                <Link
-                  to="/assistant"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssistantOpen(true);
+                    setOpen(false);
+                  }}
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-sm font-medium text-emerald-200"
                 >
                   <Sparkle size={16} weight="fill" /> Ask AI
-                </Link>
+                </button>
                 <Link
                   to="/portal/login"
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 px-3 py-2.5 text-sm font-medium text-emerald-200"
@@ -169,6 +161,10 @@ export default function SiteLayout() {
         <Outlet />
       </main>
 
+      {location.pathname !== '/assistant' && (
+        <AssistantWidget open={assistantOpen} onOpenChange={setAssistantOpen} />
+      )}
+
       <footer className="mt-24 border-t border-white/8 bg-[#04060c]/70">
         <div className="site-container grid gap-10 py-14 md:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
           <div>
@@ -195,7 +191,11 @@ export default function SiteLayout() {
               <li><Link to="/about" className="hover:text-white">About us</Link></li>
               <li><Link to="/products" className="hover:text-white">Catalogue</Link></li>
               <li><Link to="/contact" className="hover:text-white">Contact</Link></li>
-              <li><Link to="/assistant" className="hover:text-white">Ask our AI assistant</Link></li>
+              <li>
+                <button type="button" onClick={() => setAssistantOpen(true)} className="hover:text-white">
+                  Ask our AI assistant
+                </button>
+              </li>
               <li><Link to="/portal/login" className="hover:text-white">Customer portal</Link></li>
               <li><Link to="/admin/login" className="hover:text-white">Staff login</Link></li>
             </ul>
