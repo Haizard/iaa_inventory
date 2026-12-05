@@ -67,6 +67,7 @@ app.get('/api/health', async (_req, res) => {
 
   res.json({
     status: 'ok',
+    version: 'health-v2',
     timestamp: new Date().toISOString(),
     env,
     database,

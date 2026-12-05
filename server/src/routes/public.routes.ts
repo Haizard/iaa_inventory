@@ -234,6 +234,7 @@ router.get('/stats', async (_req: Request, res: Response): Promise<void> => {
   logFailure('supplier count', suppliersResult);
 
   res.json({
+    version: 'stats-v2',
     products: productsResult.status === 'fulfilled' ? productsResult.value : 0,
     categories: categoriesResult.status === 'fulfilled' ? categoriesResult.value.length : 0,
     brands:
