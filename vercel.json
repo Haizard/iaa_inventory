@@ -14,11 +14,12 @@
     "server": {
       "root": "server",
       "framework": "express",
+      "installCommand": "npm install --include=dev",
       "buildCommand": "npm run build",
-      "entrypoint": "index.js",
+      "entrypoint": "src/index.ts",
       "devCommand": "npm run dev",
       "functions": {
-        "index.js": { "maxDuration": 30 }
+        "src/index.ts": { "maxDuration": 30 }
       }
     }
   },
