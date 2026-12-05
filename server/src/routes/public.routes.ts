@@ -213,23 +213,35 @@ router.get('/categories', async (_req: Request, res: Response): Promise<void> =>
 
 // GET /api/public/stats
 router.get('/stats', async (_req: Request, res: Response): Promise<void> => {
-  try {
-    const [products, categories, brands, suppliers] = await Promise.all([
-      prisma.product.count({ where: catalogueWhere }),
-      prisma.product.groupBy({ by: ['categoryId'], where: catalogueWhere }),
-      prisma.product.groupBy({ by: ['brandId'], where: catalogueWhere }),
-      prisma.supplier.count(),
-    ]);
+  // Storefront counters are non-critical. If one aggregate fails (for example a
+  // temporary database/pooler issue), keep the page usable and log the cause.
+  const [productsResult, categoriesResult, brandsResult, suppliersResult] = await Promise.allSettled([
+    prisma.product.count({ where: catalogueWhere }),
+    prisma.product.groupBy({ by: ['categoryId'], where: catalogueWhere }),
+    prisma.product.groupBy({ by: ['brandId'], where: catalogueWhere }),
+    prisma.supplier.count(),
+  ]);
 
-    res.json({
-      products,
-      categories: categories.length,
-      brands: brands.filter((row) => row.brandId).length,
-      suppliers,
-    });
-  } catch {
-    res.status(500).json({ message: 'Unable to load stats' });
-  }
+  const logFailure = (name: string, result: PromiseSettledResult<unknown>): void => {
+    if (result.status === 'rejected') {
+      console.error(`[public/stats] ${name} failed:`, result.reason);
+    }
+  };
+
+  logFailure('product count', productsResult);
+  logFailure('category groups', categoriesResult);
+  logFailure('brand groups', brandsResult);
+  logFailure('supplier count', suppliersResult);
+
+  res.json({
+    products: productsResult.status === 'fulfilled' ? productsResult.value : 0,
+    categories: categoriesResult.status === 'fulfilled' ? categoriesResult.value.length : 0,
+    brands:
+      brandsResult.status === 'fulfilled'
+        ? brandsResult.value.filter((row) => row.brandId).length
+        : 0,
+    suppliers: suppliersResult.status === 'fulfilled' ? suppliersResult.value : 0,
+  });
 });
 
 export default router;
