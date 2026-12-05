@@ -78,6 +78,21 @@ async function main() {
     },
   });
 
+  // Demo customer portal account
+  const customerPassword = await bcrypt.hash('customer123', 12);
+  await prisma.customer.upsert({
+    where: { email: 'customer@inventory.com' },
+    update: { isApproved: true, passwordHash: customerPassword },
+    create: {
+      name: 'Demo Customer',
+      email: 'customer@inventory.com',
+      phone: '+255-712-000-100',
+      address: 'Dar es Salaam, Tanzania',
+      passwordHash: customerPassword,
+      isApproved: true,
+    },
+  });
+
   // Categories
   const categories = await Promise.all([
     prisma.category.upsert({
@@ -248,6 +263,7 @@ async function main() {
   console.log('📧 Admin:   admin@inventory.com   / admin123');
   console.log('📧 Manager: manager@inventory.com / manager123');
   console.log('📧 Staff:   staff@inventory.com   / staff123');
+  console.log('📦 Customer: customer@inventory.com / customer123');
 }
 
 main()

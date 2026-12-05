@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import Layout from '@/components/Layout';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import RequirePermission from '@/components/RequirePermission';
+import CustomerProtectedRoute from '@/components/CustomerProtectedRoute';
 import LoginPage from '@/pages/LoginPage';
 import DashboardPage from '@/pages/DashboardPage';
 import ProductsPage from '@/pages/ProductsPage';
@@ -28,6 +29,9 @@ const ProductDetailPage = lazy(() => import('@/site/pages/ProductDetailPage'));
 const AboutPage = lazy(() => import('@/site/pages/AboutPage'));
 const ContactPage = lazy(() => import('@/site/pages/ContactPage'));
 const BarcodeLookupPage = lazy(() => import('@/site/pages/BarcodeLookupPage'));
+const CustomerPortalPage = lazy(() => import('@/pages/CustomerPortalPage'));
+const CustomerLoginPage = lazy(() => import('@/pages/CustomerLoginPage'));
+const CustomerRegisterPage = lazy(() => import('@/pages/CustomerRegisterPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -58,6 +62,13 @@ export default function App() {
               <Route path="scan/:code" element={<BarcodeLookupPage />} />
               <Route path="about" element={<AboutPage />} />
               <Route path="contact" element={<ContactPage />} />
+            </Route>
+
+            {/* Customer portal */}
+            <Route path="/portal/login" element={<CustomerLoginPage />} />
+            <Route path="/portal/register" element={<CustomerRegisterPage />} />
+            <Route element={<CustomerProtectedRoute />}>
+              <Route path="/portal" element={<CustomerPortalPage />} />
             </Route>
 
             {/* Staff console */}

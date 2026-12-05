@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Barcode } from '@phosphor-icons/react';
+import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Barcode, Receipt } from '@phosphor-icons/react';
 import logo from '@/assets/midrock-logo.jpg';
 
 const NAV = [
@@ -79,6 +79,13 @@ export default function SiteLayout() {
               <Barcode size={16} weight="bold" /> Scan
             </Link>
             <Link
+              to="/portal/login"
+              className="hidden items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 px-3.5 py-2 text-sm font-medium text-emerald-200 transition-all hover:border-emerald-400/40 hover:bg-emerald-500/15 sm:inline-flex"
+            >
+              <Receipt size={16} weight="bold" />
+              Customer portal
+            </Link>
+            <Link
               to="/admin/login"
               className="hidden items-center gap-2 rounded-lg border border-white/12 bg-white/4 px-3.5 py-2 text-sm font-medium text-white/70 transition-all hover:border-white/25 hover:bg-white/8 hover:text-white sm:inline-flex"
             >
@@ -121,6 +128,12 @@ export default function SiteLayout() {
                 </NavLink>
               ))}
               <div className="mt-2 flex gap-2">
+                <Link
+                  to="/portal/login"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 px-3 py-2.5 text-sm font-medium text-emerald-200"
+                >
+                  <Receipt size={16} weight="bold" /> Customer portal
+                </Link>
                 <Link
                   to="/admin/login"
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/5 px-3 py-2.5 text-sm font-medium text-white/70"
@@ -169,6 +182,7 @@ export default function SiteLayout() {
               <li><Link to="/about" className="hover:text-white">About us</Link></li>
               <li><Link to="/products" className="hover:text-white">Catalogue</Link></li>
               <li><Link to="/contact" className="hover:text-white">Contact</Link></li>
+              <li><Link to="/portal/login" className="hover:text-white">Customer portal</Link></li>
               <li><Link to="/admin/login" className="hover:text-white">Staff login</Link></li>
             </ul>
           </div>

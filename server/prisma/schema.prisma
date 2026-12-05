@@ -31,10 +31,11 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  role      Role       @relation(fields: [roleId], references: [id])
+  role      Role              @relation(fields: [roleId], references: [id])
   sales     Sale[]
   purchases Purchase[]
   invoices  Invoice[]
+  reminders PaymentReminder[]
 
   @@map("users")
 }
@@ -136,16 +137,20 @@ model Product {
 }
 
 model Customer {
-  id        String   @id @default(uuid())
-  name      String
-  email     String?  @unique
-  phone     String?
-  address   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(uuid())
+  name         String
+  email        String?   @unique
+  phone        String?
+  address      String?
+  passwordHash String?
+  isApproved   Boolean   @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  sales    Sale[]
-  invoices Invoice[]
+  sales     Sale[]
+  invoices  Invoice[]
+  reminders PaymentReminder[]
 
   @@map("customers")
 }
@@ -249,7 +254,8 @@ model Invoice {
   convertedFrom   Invoice? @relation("InvoiceConversion", fields: [convertedFromId], references: [id], onDelete: SetNull)
   convertedTo     Invoice? @relation("InvoiceConversion")
 
-  items InvoiceItem[]
+  items     InvoiceItem[]
+  reminders PaymentReminder[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -279,6 +285,23 @@ model InvoiceItem {
   @@map("invoice_items")
 }
 
+model PaymentReminder {
+  id          String          @id @default(uuid())
+  invoiceId   String
+  invoice     Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  customerId  String?
+  customer    Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  channel     ReminderChannel @default(IN_APP)
+  message     String
+  sentAt      DateTime        @default(now())
+  createdById String?
+  createdBy   User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId, sentAt])
+  @@index([customerId, sentAt])
+  @@map("payment_reminders")
+}
+
 model DocumentCounter {
   key   String @id
   value Int    @default(0)
@@ -297,6 +320,11 @@ enum InvoiceStatus {
   PAID
   CANCELLED
   CONVERTED
+}
+
+enum ReminderChannel {
+  IN_APP
+  WHATSAPP
 }
 
 enum SaleStatus {

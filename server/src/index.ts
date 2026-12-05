@@ -18,6 +18,9 @@ import invoiceRoutes from './routes/invoice.routes';
 import customerRoutes from './routes/customer.routes';
 import reportRoutes from './routes/report.routes';
 import publicRoutes from './routes/public.routes';
+import customerAuthRoutes from './routes/customer-auth.routes';
+import customerPortalRoutes from './routes/customer-portal.routes';
+import reminderRoutes, { cronRouter } from './routes/reminder.routes';
 
 dotenv.config();
 
@@ -31,6 +34,13 @@ app.use(morgan('dev'));
 
 // Public storefront (no auth)
 app.use('/api/public', publicRoutes);
+app.use('/api/customer-auth', customerAuthRoutes);
+
+// Customer portal (customer JWT, scoped to their own invoices)
+app.use('/api/customer-portal', customerPortalRoutes);
+
+// Scheduled in-app reminders (Vercel Cron secret)
+app.use('/api/cron/payment-reminders', cronRouter);
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -46,6 +56,7 @@ app.use('/api/roles', roleRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/reminders', reminderRoutes);
 
 // Health check. Environment values are reported only as booleans so this
 // endpoint can safely confirm deployment configuration without leaking secrets.
@@ -55,6 +66,7 @@ app.get('/api/health', async (_req, res) => {
     databaseUrlValid: /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL || ''),
     directUrl: Boolean(process.env.DIRECT_URL),
     jwtSecret: Boolean(process.env.JWT_SECRET),
+    cronSecret: Boolean(process.env.CRON_SECRET),
   };
 
   let database: 'ok' | 'error' = 'error';

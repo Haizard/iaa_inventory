@@ -21,6 +21,8 @@ const schema = z.object({
   email: z.string().email('Invalid email').optional().or(z.literal('')),
   phone: z.string().optional(),
   address: z.string().optional(),
+  password: z.string().min(6, 'Password must be at least 6 characters').optional().or(z.literal('')),
+  isApproved: z.boolean().optional(),
 });
 type FormData = z.infer<typeof schema>;
 
@@ -79,19 +81,31 @@ export default function CustomersPage() {
 
   const openEdit = (c: any) => {
     setEditCustomer(c);
-    reset({ name: c.name, email: c.email || '', phone: c.phone || '', address: c.address || '' });
+    reset({
+      name: c.name,
+      email: c.email || '',
+      phone: c.phone || '',
+      address: c.address || '',
+      password: '',
+      isApproved: Boolean(c.isApproved),
+    });
     setDialogOpen(true);
   };
 
   const openCreate = () => {
     setEditCustomer(null);
-    reset({ name: '', email: '', phone: '', address: '' });
+    reset({ name: '', email: '', phone: '', address: '', password: '', isApproved: true });
     setDialogOpen(true);
   };
 
   const onSubmit = (data: FormData) => {
-    if (editCustomer) updateMutation.mutate({ id: editCustomer.id, data });
-    else createMutation.mutate(data);
+    const payload = {
+      ...data,
+      password: data.password || undefined,
+      isApproved: data.isApproved ?? false,
+    };
+    if (editCustomer) updateMutation.mutate({ id: editCustomer.id, data: payload });
+    else createMutation.mutate(payload);
   };
 
   const activeCount = customers.filter((c: any) => (c._count?.sales ?? 0) > 0).length;
@@ -174,6 +188,7 @@ export default function CustomersPage() {
               <TableRow className="border-b" style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.04)' }}>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Name</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Email</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Portal</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Phone</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Address</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Total Sales</TableHead>
@@ -184,7 +199,7 @@ export default function CustomersPage() {
             <TableBody>
               {customers.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={8}>
                     <div className="flex flex-col items-center justify-center py-16 text-white/25">
                       <Users size={48} weight="bold" className="mb-3 opacity-40" />
                       <p className="text-sm">No customers found</p>
@@ -198,6 +213,15 @@ export default function CustomersPage() {
                       <span className="font-semibold text-white/90">{c.name}</span>
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{c.email || <span className="text-white/20">—</span>}</TableCell>
+                    <TableCell className="py-3 px-6 text-sm">
+                      {c.hasPortalAccount ? (
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${c.isApproved ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
+                          {c.isApproved ? 'Active' : 'Pending'}
+                        </span>
+                      ) : (
+                        <span className="text-white/20">—</span>
+                      )}
+                    </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{c.phone || <span className="text-white/20">—</span>}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm max-w-40 truncate">{c.address || <span className="text-white/20">—</span>}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
@@ -292,6 +316,23 @@ export default function CustomersPage() {
                   className="input-glass h-9 w-full rounded-xl px-3 text-xs"
                 />
               </div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/30 mb-1 col-span-1 sm:col-span-2 mt-2">Customer Portal</p>
+              <div>
+                <label className="text-[11px] font-medium text-white/60 mb-1.5 block">
+                  {editCustomer ? 'New password (optional)' : 'Password (optional)'}
+                </label>
+                <input
+                  {...register('password')}
+                  type="password"
+                  placeholder="At least 6 characters"
+                  className="input-glass h-9 w-full rounded-xl px-3 text-xs"
+                />
+                {errors.password && <p className="text-xs text-rose-400 mt-1">{errors.password.message}</p>}
+              </div>
+              <label className="flex items-end gap-2 pb-2 text-[11px] text-white/60">
+                <input type="checkbox" {...register('isApproved')} className="h-4 w-4 accent-emerald-500" />
+                Portal account active
+              </label>
             </div>
             <div className="px-6 py-4 flex justify-end gap-3" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
               <button

@@ -65,8 +65,8 @@ The root `vercel.json` deploys the app as a single Vercel project:
 - The browser calls same-origin `/api`, so no CORS or service bindings are needed.
 
 Set these environment variables on the Vercel project (not in `vercel.json`):
-`DATABASE_URL`, `DIRECT_URL` and `JWT_SECRET`. `VERCEL=1` is provided by Vercel and
-prevents the Express app from opening a local port listener.
+`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET` and `CRON_SECRET`. `VERCEL=1` is provided by
+Vercel and prevents the Express app from opening a local port listener.
 
 `GET /api/health` now reports whether those variables are present, whether
 `DATABASE_URL` has a valid PostgreSQL protocol, and whether the database is
@@ -168,6 +168,30 @@ which the role editor adds automatically.
 | Admin | `admin@inventory.com` | `admin123` |
 | Manager | `manager@inventory.com` | `manager123` |
 | Staff | `staff@inventory.com` | `staff123` |
+
+## Customer Portal & Payment Reminders
+
+Customers can register at `/portal/register`, but a staff member must approve the
+account from **Admin → Customers** before it can sign in at `/portal/login`.
+Staff can also create a customer account directly by entering an email and password
+in the customer dialog and ticking **Portal account active**. A seeded demo account is
+available:
+
+```text
+customer@inventory.com / customer123
+```
+
+The portal shows only the signed-in customer's issued invoices, balances, PDF downloads
+and in-app payment reminders. Overdue and due-soon invoices are highlighted.
+
+Staff can open an issued invoice in **Admin → Invoices** and use the WhatsApp button to
+generate a prefilled payment reminder. The reminder is saved against the invoice, and
+the browser opens WhatsApp with the message ready to send. No WhatsApp API credentials
+are required.
+
+A daily Vercel Cron job calls `/api/cron/payment-reminders` at 06:00 UTC and creates
+in-app reminders for issued invoices that are due within 7 days or overdue, at most
+once per invoice per day. Set `CRON_SECRET` on Vercel so the cron endpoint is protected.
 
 ## Project Layout
 

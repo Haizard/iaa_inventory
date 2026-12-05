@@ -15,6 +15,7 @@ import {
   ArrowRight,
   Eye,
   Warning,
+  WhatsappLogo,
 } from '@phosphor-icons/react';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import {
@@ -758,6 +759,23 @@ export default function InvoicesPage() {
       }),
   });
 
+  const reminderMutation = useMutation({
+    mutationFn: (id: string) => api.post(`/reminders/invoices/${id}/whatsapp`),
+    onSuccess: (response) => {
+      const url = response.data?.url;
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      toast({
+        title: 'Payment reminder prepared',
+        description: 'WhatsApp opened with a prefilled message and the reminder was saved.',
+      });
+    },
+    onError: (error: any) =>
+      toast({
+        title: error.response?.data?.message || 'Could not prepare the reminder',
+        variant: 'destructive',
+      }),
+  });
+
   const convertMutation = useMutation({
     mutationFn: (id: string) => api.post(`/invoices/${id}/convert`),
     onSuccess: (response) => {
@@ -1095,6 +1113,16 @@ export default function InvoicesPage() {
                           >
                             <Download size={14} />
                           </button>
+                          {invoice.status === 'ISSUED' && invoice.customerPhone && (
+                            <button
+                              onClick={() => reminderMutation.mutate(invoice.id)}
+                              disabled={reminderMutation.isPending}
+                              className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-500/15 text-white/30 transition-all hover:bg-emerald-500/10 hover:text-emerald-400 disabled:opacity-50"
+                              title="Send WhatsApp payment reminder"
+                            >
+                              <WhatsappLogo size={14} />
+                            </button>
+                          )}
                           {canEditInvoice &&
                             (invoice.status === 'DRAFT' || invoice.status === 'ISSUED') && (
                               <button
