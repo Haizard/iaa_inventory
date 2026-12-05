@@ -57,21 +57,20 @@ Vite proxies `/api` to `http://localhost:5001` locally. Override the target with
 
 ## Vercel deployment
 
-The root `vercel.json` uses Vercel **services** mode:
+The root `vercel.json` deploys the app as a single Vercel project:
 
-- `client` (Vite) is public on every path and serves the SPA, including client-side
+- `/api/*` routes to the Express app through `api/index.js`.
+- Every other path serves the built Vite SPA (`client/dist`), including client-side
   routes such as `/scan` and `/admin/products`.
-- `server` (Express) is public under `/api/*` only. It receives the original `/api/...`
-  path, which matches the routes mounted in `server/src/index.ts`.
-- No service-to-service bindings are needed: the browser calls same-origin `/api`,
-  and Vercel routes that request to the server service. Bindings are for server-side
-  calls between services; the static Vite service cannot consume one.
+- The browser calls same-origin `/api`, so no CORS or service bindings are needed.
 
 Set these environment variables on the Vercel project (not in `vercel.json`):
 `DATABASE_URL`, `DIRECT_URL` and `JWT_SECRET`. `VERCEL=1` is provided by Vercel and
 prevents the Express app from opening a local port listener.
 
-Use `vercel dev` to run both services together with the same routing.
+The root `package.json` also declares the backend runtime dependencies and a
+`postinstall` hook that generates the Prisma client, so the serverless function can
+resolve them at runtime.
 
 ## Routes
 
