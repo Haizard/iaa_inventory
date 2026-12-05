@@ -63,13 +63,21 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 
     const purchase = await prisma.$transaction(async (tx) => {
       const purchaseItemsData = await Promise.all(
-        items.map(async (item: { productId: string; quantity: number; unitCost: number }) => {
+        items.map(async (item: { productId: string; quantity: number; unitCost: number; storageLocation?: string }) => {
           const subtotal = item.quantity * item.unitCost;
           totalAmount += subtotal;
 
+          // When receiving stock the user can record the physical location;
+          // it is stored on the product so staff and the AI can answer
+          // "which shelf holds this?" later.
+          const shelf = typeof item.storageLocation === 'string' ? item.storageLocation.trim() : '';
+
           await tx.product.update({
             where: { id: item.productId },
-            data: { quantity: { increment: item.quantity } },
+            data: {
+              quantity: { increment: item.quantity },
+              ...(shelf ? { storageLocation: shelf } : {}),
+            },
           });
 
           return {

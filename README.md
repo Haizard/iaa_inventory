@@ -65,7 +65,8 @@ The root `vercel.json` deploys the app as a single Vercel project:
 - The browser calls same-origin `/api`, so no CORS or service bindings are needed.
 
 Set these environment variables on the Vercel project (not in `vercel.json`):
-`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET` and `CRON_SECRET`. `VERCEL=1` is provided by
+`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `CRON_SECRET` and `GEMINI_API_KEY`
+(optionally `GEMINI_MODEL`). `VERCEL=1` is provided by
 Vercel and prevents the Express app from opening a local port listener.
 
 `GET /api/health` now reports whether those variables are present, whether
@@ -90,6 +91,7 @@ resolve them at runtime.
 | `/products/:id` | Product detail with live stock status |
 | `/scan` | Barcode lookup (camera or typed code), no login |
 | `/scan/:code` | Public product result for a scanned barcode |
+| `/assistant` | AI seller & customer-service chat (no login) |
 | `/about` | Company background |
 | `/contact` | Quote request (opens a pre-filled email) |
 
@@ -98,6 +100,7 @@ resolve them at runtime.
 |------|------|
 | `/admin/login` | Staff sign-in |
 | `/admin` | Dashboard |
+| `/admin/ai` | AI assistants (role-based console) |
 | `/admin/products` | Product management |
 | `/admin/categories` | Categories |
 | `/admin/suppliers` | Suppliers |
@@ -160,6 +163,62 @@ The staff console has a dedicated **Invoices & Proformas** page (`/admin/invoice
 Permissions are independent: `invoices.read`, `invoices.create`, `invoices.edit` and
 `invoices.delete`. Granting invoice access also requires customer and product read access,
 which the role editor adds automatically.
+
+## AI assistants (Gemini)
+
+The platform has two AI surfaces, both backed by Google Gemini and running **only on the
+server** — the API key never reaches the browser.
+
+Set on the server / Vercel:
+
+```bash
+GEMINI_API_KEY="<your Google AI Studio key>"
+GEMINI_MODEL="gemini-2.5-flash"   # optional, this is the default
+```
+
+`GET /api/health` reports `env.geminiApiKey` (boolean) and the active model.
+
+### Staff console — `/admin/ai`
+
+Six read-only teammates, each with its own prompt, data scope and access rule:
+
+| Role | What it does | Access |
+|------|--------------|--------|
+| Shop assistant | Low stock, shelf locations, best sellers, daily questions | any staff |
+| Business partner | Strategy debate with management, growth options, profit leaks | any staff |
+| Finance analyst | Receivables, overdue money, margins, cost price checks | `reports.view` or `invoices.read` |
+| Store operations | Stock discrepancies, shrinkage, stock-count checklists | `products.read` |
+| Staff & audit | Staff activity patterns and fair follow-ups | `users.read` |
+| Investment & opportunity | Where extra capital or effort pays most | `reports.view` or `dashboard.full` |
+
+Every answer is grounded in a live, read-only snapshot built by
+`server/src/lib/ai-context.ts`: products and shelves, low/out of stock, top sellers,
+purchase-vs-sale discrepancies, unpaid and overdue invoices, recent sales and purchases,
+staff activity and derived opportunities. Each role receives only the sections it is
+allowed to see, and the assistant is instructed that it cannot create, edit, pay or
+delete anything.
+
+### Public storefront — `/assistant`
+
+An AI seller / customer-service agent for visitors. It only sees the published catalogue
+(name, price, stock level, category, brand) and is instructed never to reveal cost
+prices, margins, suppliers, warehouse locations or staff data. It recommends products,
+answers availability and pricing questions, suggests alternatives for out-of-stock items,
+and routes customers to the catalogue, barcode lookup, quote request or customer portal.
+Replies follow the customer's language (English or Swahili). The endpoint is rate limited
+(12 messages/minute per IP) because it is unauthenticated.
+
+### API
+
+| Endpoint | Auth | Purpose |
+|----------|------|---------|
+| `GET /api/ai/roles` | staff JWT | Roles this user may use + suggestions |
+| `POST /api/ai/staff/chat` | staff JWT | `{ role, message, history? }` → grounded answer |
+| `GET /api/ai/public/status` | none | Public bot greeting and quick replies |
+| `POST /api/ai/public/chat` | none (rate limited) | `{ message, history? }` → customer answer |
+
+If `GEMINI_API_KEY` is missing, the staff console shows a configuration notice and both
+chat endpoints return HTTP 503 instead of failing silently.
 
 ## Default Login
 

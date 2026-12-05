@@ -21,6 +21,7 @@ import publicRoutes from './routes/public.routes';
 import customerAuthRoutes from './routes/customer-auth.routes';
 import customerPortalRoutes from './routes/customer-portal.routes';
 import reminderRoutes, { cronRouter } from './routes/reminder.routes';
+import aiRoutes from './routes/ai.routes';
 
 dotenv.config();
 
@@ -58,6 +59,9 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/reminders', reminderRoutes);
 
+// AI layer: staff assistants (JWT + role scoped) and the public seller bot
+app.use('/api/ai', aiRoutes);
+
 // Health check. Environment values are reported only as booleans so this
 // endpoint can safely confirm deployment configuration without leaking secrets.
 app.get('/api/health', async (_req, res) => {
@@ -67,6 +71,8 @@ app.get('/api/health', async (_req, res) => {
     directUrl: Boolean(process.env.DIRECT_URL),
     jwtSecret: Boolean(process.env.JWT_SECRET),
     cronSecret: Boolean(process.env.CRON_SECRET),
+    geminiApiKey: Boolean(process.env.GEMINI_API_KEY),
+    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   };
 
   let database: 'ok' | 'error' = 'error';

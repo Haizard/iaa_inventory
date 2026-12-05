@@ -20,6 +20,7 @@ import UsersPage from '@/pages/UsersPage';
 import ReportsPage from '@/pages/ReportsPage';
 import SettingsPage from '@/pages/SettingsPage';
 import RolesPage from '@/pages/RolesPage';
+import AiAssistantPage from '@/pages/AiAssistantPage';
 
 // Public storefront is lazy-loaded so three.js stays out of the staff bundle.
 const SiteLayout = lazy(() => import('@/site/SiteLayout'));
@@ -29,6 +30,7 @@ const ProductDetailPage = lazy(() => import('@/site/pages/ProductDetailPage'));
 const AboutPage = lazy(() => import('@/site/pages/AboutPage'));
 const ContactPage = lazy(() => import('@/site/pages/ContactPage'));
 const BarcodeLookupPage = lazy(() => import('@/site/pages/BarcodeLookupPage'));
+const AiShopPage = lazy(() => import('@/site/pages/AiShopPage'));
 const CustomerPortalPage = lazy(() => import('@/pages/CustomerPortalPage'));
 const CustomerLoginPage = lazy(() => import('@/pages/CustomerLoginPage'));
 const CustomerRegisterPage = lazy(() => import('@/pages/CustomerRegisterPage'));
@@ -60,6 +62,7 @@ export default function App() {
               <Route path="products/:id" element={<ProductDetailPage />} />
               <Route path="scan" element={<BarcodeLookupPage />} />
               <Route path="scan/:code" element={<BarcodeLookupPage />} />
+              <Route path="assistant" element={<AiShopPage />} />
               <Route path="about" element={<AboutPage />} />
               <Route path="contact" element={<ContactPage />} />
             </Route>
@@ -82,6 +85,7 @@ export default function App() {
               }
             >
               <Route index element={<DashboardPage />} />
+              <Route path="ai" element={<AiAssistantPage />} />
               <Route
                 path="products"
                 element={<RequirePermission permission="products.read"><ProductsPage /></RequirePermission>}
