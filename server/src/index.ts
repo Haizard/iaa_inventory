@@ -52,6 +52,7 @@ app.use('/api/reports', reportRoutes);
 app.get('/api/health', async (_req, res) => {
   const env = {
     databaseUrl: Boolean(process.env.DATABASE_URL),
+    databaseUrlValid: /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL || ''),
     directUrl: Boolean(process.env.DIRECT_URL),
     jwtSecret: Boolean(process.env.JWT_SECRET),
   };

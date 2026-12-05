@@ -68,8 +68,13 @@ Set these environment variables on the Vercel project (not in `vercel.json`):
 `DATABASE_URL`, `DIRECT_URL` and `JWT_SECRET`. `VERCEL=1` is provided by Vercel and
 prevents the Express app from opening a local port listener.
 
-`GET /api/health` now reports whether those variables are present and whether the
-database is reachable. It returns booleans only — no secret values.
+`GET /api/health` now reports whether those variables are present, whether
+`DATABASE_URL` has a valid PostgreSQL protocol, and whether the database is
+reachable. It returns booleans only — no secret values.
+
+The server also normalizes common copy/paste mistakes in `DATABASE_URL` and
+`DIRECT_URL`: surrounding quotes from `.env`, `@//host` and `/:5432/`. Paste the
+clean value without quotes when possible.
 
 The root `package.json` also declares the backend runtime dependencies and a
 `postinstall` hook that generates the Prisma client, so the serverless function can
