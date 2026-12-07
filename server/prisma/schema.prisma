@@ -332,6 +332,18 @@ model DocumentCounter {
   @@map("document_counters")
 }
 
+/// Key/value store for runtime configuration that an administrator can change
+/// from the UI (for example the Gemini API key). Secrets are stored encrypted,
+/// never in plain text.
+model Setting {
+  key       String   @id
+  value     String
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
+
 enum InvoiceType {
   PROFORMA
   INVOICE

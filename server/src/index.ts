@@ -22,6 +22,8 @@ import customerAuthRoutes from './routes/customer-auth.routes';
 import customerPortalRoutes from './routes/customer-portal.routes';
 import reminderRoutes, { cronRouter } from './routes/reminder.routes';
 import aiRoutes from './routes/ai.routes';
+import settingsRoutes from './routes/settings.routes';
+import { resolveAiConfig } from './lib/settings';
 
 dotenv.config();
 
@@ -66,17 +68,23 @@ app.use('/api/reminders', reminderRoutes);
 // AI layer: staff assistants (JWT + role scoped) and the public seller bot
 app.use('/api/ai', aiRoutes);
 
+// Admin-configurable runtime settings (AI provider key and model)
+app.use('/api/settings', settingsRoutes);
+
 // Health check. Environment values are reported only as booleans so this
 // endpoint can safely confirm deployment configuration without leaking secrets.
 app.get('/api/health', async (_req, res) => {
+  const ai = await resolveAiConfig();
   const env = {
     databaseUrl: Boolean(process.env.DATABASE_URL),
     databaseUrlValid: /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL || ''),
     directUrl: Boolean(process.env.DIRECT_URL),
     jwtSecret: Boolean(process.env.JWT_SECRET),
     cronSecret: Boolean(process.env.CRON_SECRET),
-    geminiApiKey: Boolean(process.env.GEMINI_API_KEY),
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    // Reflects the key configured in Settings as well as the environment.
+    geminiApiKey: Boolean(ai.apiKey),
+    geminiModel: ai.model,
+    geminiSource: ai.source,
     mailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM),
     imageStorageConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
   };

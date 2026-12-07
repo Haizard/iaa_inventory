@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { generateGeminiText, isGeminiConfigured } from '../lib/gemini';
+import { generateGeminiText, GeminiError } from '../lib/gemini';
+import { resolveAiConfig } from '../lib/settings';
 import { buildStaffContext, buildPublicSellerContext, stringifyContext } from '../lib/ai-context';
 import {
   STAFF_ROLES,
@@ -52,13 +53,24 @@ const canUseRole = (
 const messagesFrom = (error: unknown): string =>
   error instanceof Error ? error.message : 'Unexpected error';
 
+/**
+ * Upstream failures are reported as 502 (the AI provider failed, not the client),
+ * except rate limiting which is genuinely a 429 for the caller.
+ */
+const statusFrom = (error: unknown): number => {
+  if (error instanceof GeminiError && error.status === 429) return 429;
+  if (error instanceof GeminiError && error.status === 503) return 503;
+  return 502;
+};
+
 /* ─────────────────────────── staff: role catalogue ─────────────────────────── */
 
 // GET /api/ai/roles — which AI roles the signed-in user may use
-router.get('/roles', authenticate, (req: AuthRequest, res: Response): void => {
+router.get('/roles', authenticate, async (req: AuthRequest, res: Response): Promise<void> => {
   const user = req.user!;
+  const ai = await resolveAiConfig();
   res.json({
-    configured: isGeminiConfigured(),
+    configured: Boolean(ai.apiKey),
     roles: STAFF_ROLES.filter((role) => canUseRole(role, user)).map((role) => ({
       key: role.key,
       label: role.label,
@@ -92,9 +104,10 @@ router.post('/staff/chat', authenticate, async (req: AuthRequest, res: Response)
     res.status(400).json({ message: `Question is too long (max ${MAX_MESSAGE_LENGTH} characters)` });
     return;
   }
-  if (!isGeminiConfigured()) {
+  const ai = await resolveAiConfig();
+  if (!ai.apiKey) {
     res.status(503).json({
-      message: 'The AI assistant is not configured yet. Ask an administrator to set GEMINI_API_KEY.',
+      message: 'The AI assistant is not configured yet. Ask an administrator to add a Gemini API key in Settings.',
     });
     return;
   }
@@ -124,7 +137,11 @@ ${historyToText(cleanHistory(history))}
 USER QUESTION:
 ${message.trim()}`;
 
-    const reply = await generateGeminiText(systemInstruction, prompt, { temperature: 0.35 });
+    const reply = await generateGeminiText(systemInstruction, prompt, {
+      apiKey: ai.apiKey,
+      model: ai.model,
+      temperature: 0.35,
+    });
 
     res.json({
       role: definition.key,
@@ -135,7 +152,7 @@ ${message.trim()}`;
     });
   } catch (error) {
     console.error('[ai/staff/chat]', messagesFrom(error));
-    res.status(502).json({ message: `AI request failed: ${messagesFrom(error)}` });
+    res.status(statusFrom(error)).json({ message: messagesFrom(error) });
   }
 });
 
@@ -174,9 +191,10 @@ const isRateLimited = (key: string): boolean => {
 };
 
 // GET /api/ai/public/status
-router.get('/public/status', (_req: Request, res: Response): void => {
+router.get('/public/status', async (_req: Request, res: Response): Promise<void> => {
+  const ai = await resolveAiConfig();
   res.json({
-    configured: isGeminiConfigured(),
+    configured: Boolean(ai.apiKey),
     greeting:
       'Karibu! I am the Midrock Hardware assistant. Tell me what you are building or fixing and I will recommend the right materials, prices and availability.',
     quickReplies: [
@@ -200,7 +218,8 @@ router.post('/public/chat', async (req: Request, res: Response): Promise<void> =
     res.status(400).json({ message: 'Question is too long, please shorten it' });
     return;
   }
-  if (!isGeminiConfigured()) {
+  const ai = await resolveAiConfig();
+  if (!ai.apiKey) {
     res.status(503).json({
       message: 'Chat is temporarily unavailable. Call +255 712 000 000 and our team will help you.',
     });
@@ -223,6 +242,8 @@ CUSTOMER MESSAGE:
 ${message.trim()}`;
 
     const reply = await generateGeminiText(PUBLIC_SELLER_SYSTEM_PROMPT, prompt, {
+      apiKey: ai.apiKey,
+      model: ai.model,
       temperature: 0.5,
       maxOutputTokens: 900,
     });
@@ -230,8 +251,12 @@ ${message.trim()}`;
     res.json({ answer: reply.text, model: reply.model });
   } catch (error) {
     console.error('[ai/public/chat]', messagesFrom(error));
-    res.status(502).json({
-      message: 'Our assistant is busy right now. Please try again or call +255 712 000 000.',
+    const status = statusFrom(error);
+    res.status(status).json({
+      message:
+        status === 429
+          ? 'Too many messages. Please wait a minute and try again.'
+          : 'Our assistant is busy right now. Please try again or call +255 712 000 000.',
     });
   }
 });

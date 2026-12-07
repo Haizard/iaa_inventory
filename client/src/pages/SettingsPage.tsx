@@ -1,315 +1,285 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { toast } from '@/hooks/use-toast';
 import {
-  Gear, FileText, GitBranch, Database, MonitorPlay,
-  Download, CheckCircle, BookOpen, Shield, CloudArrowDown,
+  Gear, Sparkle, CheckCircle, WarningCircle, Eye, EyeSlash,
+  ArrowSquareOut, Key, Trash, FloppyDisk, PlugsConnected,
 } from '@phosphor-icons/react';
 import RoleGuard from '@/components/RoleGuard';
 import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
-import {
-  generateUseCaseDiagram,
-  generateERDiagram,
-  generateFlowchart,
-  generateDatabaseDesign,
-} from '@/lib/diagrams';
 
-interface DocItem {
-  id: string;
-  title: string;
-  description: string;
-  icon: React.ElementType;
-  color: string;
-  glass: string;
-  iconBg: string;
-  fn: () => void;
+interface AiSettings {
+  configured: boolean;
+  source: 'database' | 'environment' | 'none';
+  model: string;
+  keyPreview: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  models: { id: string; label: string }[];
 }
 
-interface RoleSummary {
-  id: string;
-  name: string;
-  description: string | null;
-  permissions: string[];
-  isSystem: boolean;
-  _count: { users: number };
-}
-
-const PERMISSION_LABELS: Record<string, string> = {
-  'dashboard.full': 'Full dashboard',
-  'products.read': 'View products',
-  'products.create': 'Create products',
-  'products.edit': 'Edit products',
-  'products.delete': 'Delete products',
-  'categories.read': 'View categories',
-  'categories.create': 'Create categories',
-  'categories.edit': 'Edit categories',
-  'categories.delete': 'Delete categories',
-  'suppliers.read': 'View suppliers',
-  'suppliers.create': 'Create suppliers',
-  'suppliers.edit': 'Edit suppliers',
-  'suppliers.delete': 'Delete suppliers',
-  'sales.read': 'View sales',
-  'sales.create': 'Record sales',
-  'sales.edit': 'Update sales',
-  'customers.read': 'View customers',
-  'customers.create': 'Create customers',
-  'customers.edit': 'Edit customers',
-  'customers.delete': 'Delete customers',
-  'purchases.read': 'View purchases',
-  'purchases.create': 'Create purchases',
-  'invoices.read': 'View invoices',
-  'invoices.create': 'Create invoices',
-  'invoices.edit': 'Edit invoices',
-  'invoices.delete': 'Delete invoices',
-  'reports.view': 'View reports',
-  'users.read': 'View users',
-  'users.create': 'Create users',
-  'users.edit': 'Edit users',
-  'users.delete': 'Delete users',
-  'roles.read': 'View roles',
-  'roles.create': 'Create roles',
-  'roles.edit': 'Edit roles',
-  'roles.delete': 'Delete roles',
-  'settings.manage': 'Manage settings',
+const SOURCE_LABEL: Record<AiSettings['source'], string> = {
+  database: 'Saved in the database',
+  environment: 'From the GEMINI_API_KEY environment variable',
+  none: 'Not configured yet',
 };
 
 export default function SettingsPage() {
-  const { canManageSettings, canViewRoles } = usePermissions();
-  const rolesQuery = useQuery({
-    queryKey: ['roles'],
-    queryFn: () => api.get('/roles').then((response) => response.data as RoleSummary[]),
-    enabled: canViewRoles || canManageSettings,
+  const { canManageSettings } = usePermissions();
+  const queryClient = useQueryClient();
+
+  const [keyInput, setKeyInput] = useState('');
+  const [model, setModel] = useState('');
+  const [reveal, setReveal] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: ['ai-settings'],
+    queryFn: () => api.get('/settings/ai').then((response) => response.data as AiSettings),
+    enabled: canManageSettings,
   });
-  const roles = rolesQuery.data ?? [];
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [done, setDone] = useState<Set<string>>(new Set());
 
-  const handleDownload = async (id: string, fn: () => void) => {
-    setDownloading(id);
-    try {
-      await Promise.resolve(fn());
-      setDone(prev => new Set([...prev, id]));
-      setTimeout(() => setDone(prev => { const s = new Set(prev); s.delete(id); return s; }), 3000);
-    } finally {
-      setDownloading(null);
-    }
-  };
+  const settings = settingsQuery.data;
 
-  const docs: DocItem[] = [
-    {
-      id: 'usecase',
-      title: 'Use Case Diagram',
-      description: 'Shows all system actors (Admin, Manager, Staff, Customer) and their interactions with every feature of the system.',
-      icon: GitBranch,
-      color: 'text-blue-400',
-      glass: 'glass-blue',
-      iconBg: 'bg-blue-500/20',
-      fn: generateUseCaseDiagram,
-    },
-    {
-      id: 'erd',
-      title: 'Entity Relationship Diagram',
-      description: 'Full ER diagram showing all 10 database entities, their attributes, primary keys, foreign keys and cardinality relationships.',
-      icon: Database,
-      color: 'text-violet-400',
-      glass: 'glass-violet',
-      iconBg: 'bg-violet-500/20',
-      fn: generateERDiagram,
-    },
-    {
-      id: 'flowchart',
-      title: 'System Flowchart',
-      description: 'End-to-end process flow covering authentication, dashboard navigation, POS sales checkout and reporting workflows.',
-      icon: MonitorPlay,
-      color: 'text-emerald-400',
-      glass: 'glass-emerald',
-      iconBg: 'bg-emerald-500/20',
-      fn: generateFlowchart,
-    },
-    {
-      id: 'dbdesign',
-      title: 'Database Design Document',
-      description: 'Complete schema specification: all tables, column types, constraints, indexes, enumerations and foreign key rules.',
-      icon: FileText,
-      color: 'text-orange-400',
-      glass: 'glass-orange',
-      iconBg: 'bg-orange-500/20',
-      fn: generateDatabaseDesign,
-    },
-  ];
+  useEffect(() => {
+    if (settings?.model) setModel(settings.model);
+  }, [settings?.model]);
 
-  const downloadAll = async () => {
-    for (const d of docs) {
-      await handleDownload(d.id, d.fn);
-      await new Promise(r => setTimeout(r, 300));
-    }
-  };
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      api
+        .put('/settings/ai', {
+          apiKey: keyInput.trim() || undefined,
+          model: model || undefined,
+        })
+        .then((response) => response.data as AiSettings),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['ai-settings'], data);
+      setKeyInput('');
+      setReveal(false);
+      toast({ title: 'AI settings saved', description: 'The assistants are ready to use.' });
+    },
+    onError: (error: any) => {
+      toast({
+        title: 'Could not save',
+        description: error.response?.data?.message || 'Check the key and try again.',
+        variant: 'destructive',
+      });
+    },
+  });
+
+  const testMutation = useMutation({
+    mutationFn: () =>
+      api
+        .post('/settings/ai/test', {
+          apiKey: keyInput.trim() || undefined,
+          model: model || undefined,
+        })
+        .then((response) => response.data as { ok: boolean; model: string }),
+    onSuccess: (data) => {
+      toast({ title: 'Connection successful', description: `${data.model} responded correctly.` });
+    },
+    onError: (error: any) => {
+      toast({
+        title: 'Connection failed',
+        description: error.response?.data?.message || 'Gemini did not accept this key.',
+        variant: 'destructive',
+      });
+    },
+  });
+
+  const clearMutation = useMutation({
+    mutationFn: () => api.delete('/settings/ai').then((response) => response.data as AiSettings),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['ai-settings'], data);
+      setKeyInput('');
+      toast({ title: 'Stored key removed', description: 'Falling back to the environment variable.' });
+    },
+    onError: (error: any) => {
+      toast({
+        title: 'Could not remove key',
+        description: error.response?.data?.message || 'Try again.',
+        variant: 'destructive',
+      });
+    },
+  });
+
+  const busy = saveMutation.isPending || testMutation.isPending || clearMutation.isPending;
+  const configured = Boolean(settings?.configured);
+
+  const modelOptions = settings?.models ?? [];
+  const hasCustomModel = Boolean(model) && !modelOptions.some((option) => option.id === model);
 
   return (
     <RoleGuard allowed={canManageSettings} message="Your role does not include settings access.">
-      <div className="space-y-6 max-w-4xl">
+      <div className="space-y-6 max-w-3xl">
 
         {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="bg-violet-500/20 rounded-xl p-2.5">
-              <Gear className="h-5 w-5 text-violet-400" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">Admin Settings</h1>
-                <p className="text-xs text-white/50 mt-0.5">System documentation and project resources</p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="bg-violet-500/20 rounded-xl p-2.5">
+            <Gear className="h-5 w-5 text-violet-400" />
           </div>
-          <button
-            onClick={downloadAll}
-            disabled={!!downloading}
-            className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" />
-            Download All Documents
-          </button>
+          <div>
+            <h1 className="text-xl font-bold text-white">Settings</h1>
+            <p className="text-xs text-white/50 mt-0.5">Configure how the platform behaves</p>
+          </div>
         </div>
 
-        {/* Project Info Card */}
+        {/* AI assistant configuration */}
         <div className="glass rounded-2xl p-5">
-          <div className="flex items-center gap-3 mb-4">
-            <BookOpen className="h-5 w-5 text-blue-400" />
-            <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Project Overview</h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            {[
-              { label: 'System', value: 'Midrock Inventory Management' },
-              { label: 'Division', value: 'Operations & Warehouse' },
-              { label: 'Company', value: 'Midrock Hardware Ltd' },
-              { label: 'Stack', value: 'React + Node.js + PostgreSQL' },
-              { label: 'ORM', value: 'Prisma v5' },
-              { label: 'Deployment', value: 'Vercel + PostgreSQL' },
-            ].map(item => (
-              <div key={item.label} className="glass rounded-xl p-2">
-                <p className="text-[9px] font-bold uppercase tracking-widest text-white/30 mb-1">{item.label}</p>
-                <p className="text-white/80 font-medium text-sm">{item.value}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="bg-emerald-500/20 rounded-xl p-2">
+                <Sparkle className="h-4 w-4 text-emerald-400" />
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* System Info */}
-        <div className="glass rounded-2xl p-5">
-          <div className="flex items-center gap-3 mb-4">
-            <CloudArrowDown className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">System Modules</h2>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-2 gap-2 text-xs">
-            {[
-              ['Authentication', 'JWT-based login with admin-defined roles and granular permissions'],
-              ['POS / Sales', 'Point-of-sale with cart, discounts, payment methods, receipt generation'],
-              ['Purchases', 'Purchase order management with supplier tracking and stock updates'],
-              ['Inventory', 'Products, categories, brands with stock level monitoring'],
-              ['Customers', 'Customer master with sales history linkage'],
-              ['Reports', 'Sales, Purchases and Stock reports with CSV & PDF export'],
-              ['Users', 'User management with custom roles and permission-based access control'],
-              ['Documents', 'Auto-generated system diagrams downloadable as PDF'],
-            ].map(([mod, desc]) => (
-              <div key={mod} className="flex gap-3 p-2 glass rounded-xl">
-                <CheckCircle className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-white/80 text-xs">{mod}</p>
-                  <p className="text-white/40 text-xs mt-0.5">{desc}</p>
-                </div>
+              <div>
+                <h2 className="text-sm font-bold text-white/85">AI Assistant</h2>
+                <p className="text-[11px] text-white/40 mt-0.5">
+                  Powers the staff assistants and the customer chatbot
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Role Permissions — read straight from the roles table */}
-        <div className="glass rounded-2xl p-5">
-          <div className="flex items-center gap-3 mb-4">
-            <Shield className="h-5 w-5 text-rose-400" />
-            <div>
-              <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Roles &amp; Permissions</h2>
-              <p className="text-[11px] text-white/35 mt-0.5">
-                {roles.length} role{roles.length === 1 ? '' : 's'} configured. Edit them under Roles in the sidebar.
-              </p>
             </div>
+
+            <span
+              className={cn(
+                'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider',
+                configured
+                  ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
+                  : 'border-amber-500/30 bg-amber-500/15 text-amber-300'
+              )}
+            >
+              {configured ? <CheckCircle className="h-3 w-3" /> : <WarningCircle className="h-3 w-3" />}
+              {configured ? 'Connected' : 'Not configured'}
+            </span>
           </div>
 
-          {rolesQuery.isLoading ? (
-            <div className="h-24 animate-pulse rounded-xl bg-white/5" />
+          {settingsQuery.isLoading ? (
+            <div className="h-40 animate-pulse rounded-xl bg-white/5" />
+          ) : settingsQuery.isError ? (
+            <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-4 text-xs text-rose-200">
+              Could not load AI settings. Make sure the latest database migration has been applied.
+            </div>
           ) : (
-            <div className="space-y-2">
-              {roles.map((role) => (
-                <div key={role.id} className="glass rounded-xl p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-white/85">{role.name}</span>
-                      {role.isSystem && (
-                        <span className="text-[9px] font-bold uppercase tracking-widest text-rose-300/80">System</span>
-                      )}
-                      <span className="text-[10px] text-white/35">{role._count.users} user{role._count.users === 1 ? '' : 's'}</span>
-                    </div>
-                    <span className="text-[10px] font-semibold text-white/35">{role.permissions.length} permissions</span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {role.permissions.length === 0 ? (
-                      <span className="text-[10px] text-white/25">No access granted</span>
-                    ) : (
-                      role.permissions.map((permission) => (
-                        <span
-                          key={permission}
-                          className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9px] font-medium text-white/50"
-                        >
-                          {PERMISSION_LABELS[permission] ?? permission}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+            <div className="space-y-5">
 
-        {/* Documentation Downloads */}
-        <div>
-          <div className="flex items-center gap-3 mb-4">
-            <FileText className="h-5 w-5 text-blue-400" />
-            <h2 className="text-sm font-bold text-white/80 uppercase tracking-widest">Project Documentation</h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full badge-info">PDF</span>
-          </div>
-          <div className="grid grid-cols-1 gap-3">
-            {docs.map(d => (
-              <div key={d.id} className={`glass ${d.glass} rounded-2xl p-4 hover-lift flex flex-col gap-3`}>
-                <div className="flex items-start gap-3">
-                  <div className={`h-11 w-11 rounded-2xl ${d.iconBg} flex items-center justify-center shrink-0`}>
-                    <d.icon className={`h-5 w-5 ${d.color}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-white text-xs">{d.title}</p>
-                    <p className="text-white/40 text-[11px] mt-1 leading-relaxed">{d.description}</p>
-                  </div>
+              {/* API key */}
+              <div>
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-white/40 mb-2">
+                  <Key className="h-3.5 w-3.5" />
+                  Gemini API key
+                </label>
+                <div className="relative">
+                  <input
+                    type={reveal ? 'text' : 'password'}
+                    value={keyInput}
+                    onChange={(event) => setKeyInput(event.target.value)}
+                    placeholder={settings?.keyPreview ? `Current key ${settings.keyPreview}` : 'AIza…'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full h-11 rounded-xl border border-white/10 bg-white/5 pl-3 pr-11 text-sm text-white placeholder:text-white/25 outline-none focus:border-violet-400/50 focus:bg-white/10 transition-colors font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setReveal((value) => !value)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-white/40 hover:text-white hover:bg-white/10 transition-colors"
+                    aria-label={reveal ? 'Hide key' : 'Show key'}
+                  >
+                    {reveal ? <EyeSlash className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
-                <button
-                  onClick={() => handleDownload(d.id, d.fn)}
-                  disabled={!!downloading}
-                  className={cn(
-                    'w-full flex items-center justify-center gap-2 h-9 rounded-xl text-sm font-semibold transition-all border',
-                    done.has(d.id)
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
-                      : 'border-white/10 glass text-white/70 hover:text-white hover:bg-white/10'
-                  )}
+                <p className="mt-1.5 text-[11px] text-white/35">
+                  {settings?.keyPreview
+                    ? 'Leave blank to keep the current key. '
+                    : 'Paste a key from Google AI Studio. '}
+                  Stored encrypted and never shown again.
+                </p>
+              </div>
+
+              {/* Model */}
+              <div>
+                <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-white/40 mb-2">
+                  <PlugsConnected className="h-3.5 w-3.5" />
+                  Model
+                </label>
+                <select
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                  className="w-full h-11 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-white outline-none focus:border-violet-400/50 focus:bg-white/10 transition-colors"
                 >
-                  {downloading === d.id ? (
-                    <><div className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white animate-spin" /> Generating…</>
-                  ) : done.has(d.id) ? (
-                    <><CheckCircle className="h-4 w-4" /> Downloaded!</>
+                  {hasCustomModel && <option value={model}>{model}</option>}
+                  {modelOptions.map((option) => (
+                    <option key={option.id} value={option.id} className="bg-slate-900">
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Status details */}
+              <div className="grid gap-2 rounded-xl border border-white/5 bg-white/[0.03] p-3 text-[11px] sm:grid-cols-2">
+                <div>
+                  <p className="text-white/30 uppercase tracking-widest text-[9px] font-bold mb-0.5">Source</p>
+                  <p className="text-white/60">{SOURCE_LABEL[settings?.source ?? 'none']}</p>
+                </div>
+                <div>
+                  <p className="text-white/30 uppercase tracking-widest text-[9px] font-bold mb-0.5">Last updated</p>
+                  <p className="text-white/60">
+                    {settings?.updatedAt
+                      ? `${new Date(settings.updatedAt).toLocaleString()}${settings.updatedBy ? ` · ${settings.updatedBy}` : ''}`
+                      : 'Never'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => saveMutation.mutate()}
+                  disabled={busy || (!keyInput.trim() && model === settings?.model)}
+                  className="btn-glow flex items-center gap-2 px-4 h-9 text-white text-sm font-semibold rounded-xl transition-all disabled:opacity-40"
+                >
+                  {saveMutation.isPending ? (
+                    <><div className="h-4 w-4 rounded-full border-2 border-white/25 border-t-white animate-spin" /> Saving…</>
                   ) : (
-                    <><Download className="h-4 w-4" /> Download PDF</>
+                    <><FloppyDisk className="h-4 w-4" /> Save changes</>
                   )}
                 </button>
+
+                <button
+                  onClick={() => testMutation.mutate()}
+                  disabled={busy || (!keyInput.trim() && !settings?.configured)}
+                  className="flex items-center gap-2 px-4 h-9 rounded-xl border border-white/10 glass text-sm font-semibold text-white/70 hover:text-white hover:bg-white/10 transition-all disabled:opacity-40"
+                >
+                  {testMutation.isPending ? (
+                    <><div className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white animate-spin" /> Testing…</>
+                  ) : (
+                    <><PlugsConnected className="h-4 w-4" /> Test connection</>
+                  )}
+                </button>
+
+                {settings?.source === 'database' && (
+                  <button
+                    onClick={() => clearMutation.mutate()}
+                    disabled={busy}
+                    className="flex items-center gap-2 px-3 h-9 rounded-xl border border-rose-500/20 bg-rose-500/10 text-sm font-semibold text-rose-300 hover:bg-rose-500/20 transition-all disabled:opacity-40"
+                  >
+                    <Trash className="h-4 w-4" /> Remove stored key
+                  </button>
+                )}
+
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto flex items-center gap-1.5 text-[11px] font-semibold text-violet-300/80 hover:text-violet-200 transition-colors"
+                >
+                  Get a key
+                  <ArrowSquareOut className="h-3.5 w-3.5" />
+                </a>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
 
       </div>

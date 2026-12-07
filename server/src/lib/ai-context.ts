@@ -11,118 +11,117 @@ const day = (value: Date | null): string | null => (value ? value.toISOString().
 
 /** Read-only, permission-scoped business data used to ground staff AI answers. */
 export async function buildStaffContext() {
-  const [
-    products,
-    recentSales,
-    recentPurchases,
-    invoices,
-    users,
-    saleGroups,
-    purchaseGroups,
-  ] = await Promise.all([
-    prisma.product.findMany({
-      select: {
-        id: true,
-        name: true,
-        sku: true,
-        barcode: true,
-        price: true,
-        costPrice: true,
-        quantity: true,
-        minStock: true,
-        warehouse: true,
-        storageLocation: true,
-        status: true,
-        canBeSold: true,
-        availableOnline: true,
-        trackInventory: true,
-        category: { select: { name: true } },
-        brand: { select: { name: true } },
-        supplier: { select: { name: true } },
-      },
-      orderBy: { name: 'asc' },
-      take: 500,
-    }),
-    prisma.sale.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 25,
-      select: {
-        id: true,
-        invoiceNo: true,
-        totalAmount: true,
-        status: true,
-        createdAt: true,
-        customer: { select: { name: true } },
-        user: { select: { name: true } },
-        items: {
-          select: {
-            quantity: true,
-            subtotal: true,
-            product: { select: { name: true, sku: true } },
-          },
+  // Queried one after another rather than with Promise.all: the production pool
+  // is capped at one connection, so parallel queries only queue behind each other
+  // and can trip Prisma's pool timeout.
+  const products = await prisma.product.findMany({
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      barcode: true,
+      price: true,
+      costPrice: true,
+      quantity: true,
+      minStock: true,
+      warehouse: true,
+      storageLocation: true,
+      status: true,
+      canBeSold: true,
+      availableOnline: true,
+      trackInventory: true,
+      category: { select: { name: true } },
+      brand: { select: { name: true } },
+      supplier: { select: { name: true } },
+    },
+    orderBy: { name: 'asc' },
+    take: 500,
+  });
+
+  const recentSales = await prisma.sale.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 25,
+    select: {
+      id: true,
+      invoiceNo: true,
+      totalAmount: true,
+      status: true,
+      createdAt: true,
+      customer: { select: { name: true } },
+      user: { select: { name: true } },
+      items: {
+        select: {
+          quantity: true,
+          subtotal: true,
+          product: { select: { name: true, sku: true } },
         },
       },
-    }),
-    prisma.purchase.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 25,
-      select: {
-        id: true,
-        referenceNo: true,
-        totalAmount: true,
-        status: true,
-        createdAt: true,
-        supplier: { select: { name: true } },
-        user: { select: { name: true } },
-        items: {
-          select: {
-            quantity: true,
-            subtotal: true,
-            product: { select: { name: true, sku: true } },
-          },
+    },
+  });
+
+  const recentPurchases = await prisma.purchase.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 25,
+    select: {
+      id: true,
+      referenceNo: true,
+      totalAmount: true,
+      status: true,
+      createdAt: true,
+      supplier: { select: { name: true } },
+      user: { select: { name: true } },
+      items: {
+        select: {
+          quantity: true,
+          subtotal: true,
+          product: { select: { name: true, sku: true } },
         },
       },
-    }),
-    prisma.invoice.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      select: {
-        number: true,
-        type: true,
-        status: true,
-        customerName: true,
-        totalAmount: true,
-        amountPaid: true,
-        dueDate: true,
-        issueDate: true,
-      },
-    }),
-    prisma.user.findMany({
-      select: {
-        name: true,
-        email: true,
-        createdAt: true,
-        role: { select: { name: true } },
-        _count: { select: { sales: true, purchases: true, invoices: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    }),
-    prisma.saleItem.groupBy({
-      by: ['productId'],
-      _sum: { quantity: true, subtotal: true },
-      orderBy: { _sum: { subtotal: 'desc' } },
-      take: 15,
-    }),
-    // Only the 300 most purchased SKUs are needed for the loss heuristic;
-    // sorting server-side keeps the set stable instead of an arbitrary cut.
-    prisma.purchaseItem.groupBy({
-      by: ['productId'],
-      _sum: { quantity: true },
-      orderBy: { _sum: { quantity: 'desc' } },
-      take: 300,
-    }),
-  ]);
+    },
+  });
+
+  const invoices = await prisma.invoice.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    select: {
+      number: true,
+      type: true,
+      status: true,
+      customerName: true,
+      totalAmount: true,
+      amountPaid: true,
+      dueDate: true,
+      issueDate: true,
+    },
+  });
+
+  const users = await prisma.user.findMany({
+    select: {
+      name: true,
+      email: true,
+      createdAt: true,
+      role: { select: { name: true } },
+      _count: { select: { sales: true, purchases: true, invoices: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+  });
+
+  const saleGroups = await prisma.saleItem.groupBy({
+    by: ['productId'],
+    _sum: { quantity: true, subtotal: true },
+    orderBy: { _sum: { subtotal: 'desc' } },
+    take: 15,
+  });
+
+  // Only the 300 most purchased SKUs are needed for the loss heuristic;
+  // sorting server-side keeps the set stable instead of an arbitrary cut.
+  const purchaseGroups = await prisma.purchaseItem.groupBy({
+    by: ['productId'],
+    _sum: { quantity: true },
+    orderBy: { _sum: { quantity: 'desc' } },
+    take: 300,
+  });
 
   const productById = new Map(products.map((product) => [product.id, product]));
   const soldByProduct = new Map(saleGroups.map((row) => [row.productId, num(row._sum.quantity)]));
@@ -303,24 +302,24 @@ export async function buildStaffContext() {
 /** Customer-safe catalogue context for the public seller chatbot. */
 export async function buildPublicSellerContext() {
   const products = await prisma.product.findMany({
-    where: { status: 'ACTIVE', canBeSold: true, availableOnline: true },
-    select: {
-      id: true,
-      name: true,
-      sku: true,
-      shortDescription: true,
-      price: true,
-      currency: true,
-      unit: true,
-      quantity: true,
-      minStock: true,
-      featured: true,
-      category: { select: { name: true } },
-      brand: { select: { name: true } },
-    },
-    orderBy: [{ featured: 'desc' }, { name: 'asc' }],
-    take: 80,
-  });
+  where: { status: 'ACTIVE', canBeSold: true, availableOnline: true },
+  select: {
+    id: true,
+    name: true,
+    sku: true,
+    shortDescription: true,
+    price: true,
+    currency: true,
+    unit: true,
+    quantity: true,
+    minStock: true,
+    featured: true,
+    category: { select: { name: true } },
+    brand: { select: { name: true } },
+  },
+  orderBy: [{ featured: 'desc' }, { name: 'asc' }],
+  take: 80,
+});
 
   return {
     generatedAt: new Date().toISOString(),

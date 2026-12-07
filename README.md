@@ -169,14 +169,26 @@ which the role editor adds automatically.
 The platform has two AI surfaces, both backed by Google Gemini and running **only on the
 server** — the API key never reaches the browser.
 
-Set on the server / Vercel:
+### Configuring the key
+
+Administrators can set the key from the UI: **Settings → AI Assistant**. Paste the key,
+pick a model, and press **Save changes**. The key is verified against Gemini before it is
+stored, so a typo is rejected instead of silently breaking every assistant. It is then
+encrypted with AES-256-GCM (using `SETTINGS_ENCRYPTION_KEY`, falling back to `JWT_SECRET`)
+and only ever returned to the browser as a masked hint such as `••••••••4f2a`.
+
+The environment remains a valid alternative, and is used whenever no key is stored:
 
 ```bash
 GEMINI_API_KEY="<your Google AI Studio key>"
 GEMINI_MODEL="gemini-2.5-flash"   # optional, this is the default
 ```
 
-`GET /api/health` reports `env.geminiApiKey` (boolean) and the active model.
+A key saved in Settings takes precedence over the environment. **Remove stored key**
+deletes the database override and falls back to the environment again.
+
+`GET /api/health` reports `env.geminiApiKey` (boolean), the active `geminiModel` and
+`geminiSource` (`database`, `environment` or `none`).
 
 ### Staff console — `/admin/ai`
 
@@ -216,9 +228,13 @@ Replies follow the customer's language (English or Swahili). The endpoint is rat
 | `POST /api/ai/staff/chat` | staff JWT | `{ role, message, history? }` → grounded answer |
 | `GET /api/ai/public/status` | none | Public bot greeting and quick replies |
 | `POST /api/ai/public/chat` | none (rate limited) | `{ message, history? }` → customer answer |
+| `GET /api/settings/ai` | `settings.manage` | Masked key status, model, source |
+| `PUT /api/settings/ai` | `settings.manage` | `{ apiKey?, model? }` → validates, then stores encrypted |
+| `POST /api/settings/ai/test` | `settings.manage` | Checks a key against Gemini without saving |
+| `DELETE /api/settings/ai` | `settings.manage` | Removes the stored override |
 
-If `GEMINI_API_KEY` is missing, the staff console shows a configuration notice and both
-chat endpoints return HTTP 503 instead of failing silently.
+If no key is configured (neither stored nor in the environment), the staff console shows a
+configuration notice and both chat endpoints return HTTP 503 instead of failing silently.
 
 ## Default Login
 
