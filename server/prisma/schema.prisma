@@ -36,6 +36,7 @@ model User {
   purchases Purchase[]
   invoices  Invoice[]
   reminders PaymentReminder[]
+  stockMovements StockMovement[]
 
   @@map("users")
 }
@@ -132,6 +133,7 @@ model Product {
   saleItems     SaleItem[]
   purchaseItems PurchaseItem[]
   invoiceItems  InvoiceItem[]
+  stockMovements StockMovement[]
 
   @@map("products")
 }
@@ -302,6 +304,27 @@ model PaymentReminder {
   @@map("payment_reminders")
 }
 
+model StockMovement {
+  id           String            @id @default(uuid())
+  productId    String
+  product      Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type         StockMovementType
+  /// Signed change: negative for stock leaving, positive for stock arriving.
+  quantity     Int
+  /// Stock level right after the movement, when it was known.
+  balanceAfter Int?
+  reason       String?
+  /// Invoice/PO number or other document that caused the movement.
+  reference    String?
+  userId       String?
+  user         User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt    DateTime          @default(now())
+
+  @@index([productId, createdAt])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
 model DocumentCounter {
   key   String @id
   value Int    @default(0)
@@ -331,6 +354,15 @@ enum SaleStatus {
   COMPLETED
   PENDING
   CANCELLED
+}
+
+enum StockMovementType {
+  OPENING
+  SALE
+  PURCHASE
+  ADJUSTMENT
+  CANCELLATION
+  RETURN
 }
 
 enum PurchaseStatus {

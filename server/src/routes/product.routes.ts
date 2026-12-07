@@ -9,6 +9,7 @@ import {
   findBarcodeOwner,
   getUnusedBarcode,
 } from '../lib/barcode-assignment';
+import { recordStockMovements } from '../lib/stock';
 
 const router = Router();
 router.use(authenticate);
@@ -69,37 +70,78 @@ const productDataFromBody = (bodyData: any, barcode: string | null) => ({
 });
 
 // GET /api/products
-router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {  try {
+// Without `page`/`pageSize` this returns a plain array (the POS, purchasing and
+// invoicing screens need the whole catalogue). With either parameter it returns
+// `{ items, total, page, pageSize, totalPages }` for the paged admin table.
+router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
     const { search, categoryId, lowStock } = req.query;
 
-    const products = await prisma.product.findMany({
-      where: {
-        ...(search
-          ? {
-              OR: [
-                { name: { contains: String(search), mode: 'insensitive' as const } },
-                { sku: { contains: String(search), mode: 'insensitive' as const } },
-                { barcode: { contains: String(search), mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
-        ...(categoryId ? { categoryId: String(categoryId) } : {}),
-        ...(lowStock === 'true' ? { quantity: { lte: prisma.product.fields.minStock } } : {}),
-      },
-      include: {
-        category: { select: { id: true, name: true } },
-        brand: { select: { id: true, name: true } },
-        supplier: { select: { id: true, name: true } },
-      },
-      orderBy: { createdAt: 'desc' },
+    const where: any = {
+      ...(search
+        ? {
+            OR: [
+              { name: { contains: String(search), mode: 'insensitive' as const } },
+              { sku: { contains: String(search), mode: 'insensitive' as const } },
+              { barcode: { contains: String(search), mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+      ...(categoryId ? { categoryId: String(categoryId) } : {}),
+    };
+
+    const include = {
+      category: { select: { id: true, name: true } },
+      brand: { select: { id: true, name: true } },
+      supplier: { select: { id: true, name: true } },
+    };
+    const orderBy = { createdAt: 'desc' as const };
+
+    const paginated = req.query.page !== undefined || req.query.pageSize !== undefined;
+    const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(req.query.pageSize)) || 25));
+
+    let items: any[];
+    let total: number;
+
+    if (lowStock === 'true') {
+      // Comparing quantity with minStock is a column-to-column comparison, so
+      // this narrow view is filtered in memory and then paged.
+      const all = await prisma.product.findMany({ where, include, orderBy });
+      const filtered = all.filter((product) => product.quantity <= product.minStock);
+      total = filtered.length;
+      items = paginated ? filtered.slice((page - 1) * pageSize, page * pageSize) : filtered;
+    } else if (paginated) {
+      const [rows, count] = await prisma.$transaction([
+        prisma.product.findMany({
+          where,
+          include,
+          orderBy,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+        }),
+        prisma.product.count({ where }),
+      ]);
+      items = rows;
+      total = count;
+    } else {
+      items = await prisma.product.findMany({ where, include, orderBy });
+      total = items.length;
+    }
+
+    if (!paginated) {
+      res.json(items);
+      return;
+    }
+
+    res.json({
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
     });
-
-    // Handle lowStock filter manually since Prisma doesn't support field comparisons directly
-    const filtered =
-      lowStock === 'true' ? products.filter((p) => p.quantity <= p.minStock) : products;
-
-    res.json(filtered);
-  } catch (err) {
+  } catch {
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -221,6 +263,28 @@ router.post(
   }
 );
 
+// GET /api/products/:id/movements — stock ledger for one product
+router.get('/:id/movements', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const take = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit)) || 50));
+    const movements = await prisma.stockMovement.findMany({
+      where: { productId: String(req.params.id) },
+      include: { user: { select: { id: true, name: true } } },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    res.json(movements);
+  } catch (err: any) {
+    if (err?.code === 'P2021') {
+      res.status(503).json({
+        message: 'Stock history is not available yet. Run the database migration first.',
+      });
+      return;
+    }
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 // GET /api/products/:id
 router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -274,6 +338,20 @@ router.post(
         data: productDataFromBody(req.body, barcode),
         include: { category: true, brand: true, supplier: true },
       });
+
+      // Opening stock is the first entry of the ledger, so the history of a
+      // product starts with how much was counted in at creation.
+      await recordStockMovements([
+        {
+          productId: product.id,
+          type: 'OPENING',
+          quantity: product.quantity,
+          balanceAfter: product.quantity,
+          reason: 'Opening stock',
+          userId: req.user!.id,
+        },
+      ]);
+
       res.status(201).json(product);
     } catch (err: any) {
       if (err.code === 'P2002') {
@@ -291,7 +369,7 @@ router.put('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     const id = String(req.params.id);
     const existing = await prisma.product.findUnique({
       where: { id },
-      select: { sku: true, barcode: true },
+      select: { sku: true, barcode: true, quantity: true },
     });
     if (!existing) {
       res.status(404).json({ message: 'Product not found' });
@@ -319,6 +397,23 @@ router.put('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
       data: productDataFromBody(req.body, barcode),
       include: { category: true, brand: true, supplier: true },
     });
+
+    // A quantity typed into the edit form is a manual stock adjustment and goes
+    // into the ledger with the signed difference.
+    const delta = product.quantity - existing.quantity;
+    if (delta !== 0) {
+      await recordStockMovements([
+        {
+          productId: product.id,
+          type: 'ADJUSTMENT',
+          quantity: delta,
+          balanceAfter: product.quantity,
+          reason: 'Stock edited in the product form',
+          userId: req.user!.id,
+        },
+      ]);
+    }
+
     res.json(product);
   } catch (err: any) {
     if (err.code === 'P2025') {

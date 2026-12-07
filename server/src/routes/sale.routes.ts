@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
+import { recordStockMovements } from '../lib/stock';
 import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
@@ -121,6 +122,17 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
       });
     });
 
+    await recordStockMovements(
+      sale.items.map((item) => ({
+        productId: item.productId,
+        type: 'SALE' as const,
+        quantity: -item.quantity,
+        reason: 'Sold at the counter',
+        reference: sale.invoiceNo,
+        userId: req.user!.id,
+      }))
+    );
+
     res.status(201).json(sale);
   } catch (error) {
     if (error instanceof StockError) {
@@ -188,6 +200,17 @@ router.patch('/:id/status', async (req: AuthRequest, res: Response): Promise<voi
         data: { status: status as SaleStatus },
       });
     });
+
+    await recordStockMovements(
+      sale.items.map((item) => ({
+        productId: item.productId,
+        type: (status === 'CANCELLED' ? 'CANCELLATION' : 'SALE') as 'CANCELLATION' | 'SALE',
+        quantity: status === 'CANCELLED' ? item.quantity : -item.quantity,
+        reason: status === 'CANCELLED' ? 'Sale cancelled' : 'Cancelled sale reopened',
+        reference: sale.invoiceNo,
+        userId: req.user!.id,
+      }))
+    );
 
     res.json(updated);
   } catch (error) {

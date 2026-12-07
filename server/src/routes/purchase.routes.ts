@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
+import { recordStockMovements } from '../lib/stock';
 import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
@@ -103,6 +104,17 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
         },
       });
     });
+
+    await recordStockMovements(
+      purchase.items.map((item) => ({
+        productId: item.productId,
+        type: 'PURCHASE' as const,
+        quantity: item.quantity,
+        reason: 'Received from supplier',
+        reference: purchase.referenceNo,
+        userId: req.user!.id,
+      }))
+    );
 
     res.status(201).json(purchase);
   } catch {

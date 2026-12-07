@@ -1,6 +1,16 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, MagnifyingGlass, PencilSimple, Trash, Warning, Package, Barcode, Printer } from '@phosphor-icons/react';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  Plus,
+  MagnifyingGlass,
+  PencilSimple,
+  Trash,
+  Warning,
+  Package,
+  Barcode,
+  Printer,
+  ClockCounterClockwise,
+} from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -24,7 +34,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import api from '@/lib/api';
-import { formatCurrency, cn } from '@/lib/utils';
+import { formatCurrency, cn, formatDate } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/use-permissions';
 import BarcodeLabel from '@/components/BarcodeLabel';
@@ -123,23 +133,69 @@ const productStatuses = [
 
 const units = ['pcs', 'kg', 'g', 'L', 'ml', 'm', 'cm', 'box', 'carton', 'pack', 'dozen'];
 
+const PAGE_SIZE = 25;
+
+const movementLabels: Record<string, string> = {
+  OPENING: 'Opening stock',
+  SALE: 'Sale',
+  PURCHASE: 'Purchase',
+  ADJUSTMENT: 'Adjustment',
+  CANCELLATION: 'Cancellation',
+  RETURN: 'Return',
+};
+
 export default function ProductsPage() {
   const qc = useQueryClient();
   const perms = usePermissions();
   const [search, setSearch] = useState('');
   const [lowStock, setLowStock] = useState(false);
+  const [page, setPage] = useState(1);
+  const [historyProduct, setHistoryProduct] = useState<any>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [editProduct, setEditProduct] = useState<any>(null);
   const [labelProduct, setLabelProduct] = useState<any>(null);
   const [copies, setCopies] = useState(1);
 
-  const { data: products = [], isLoading } = useQuery({
-    queryKey: ['products', search, lowStock],
+  const { data: productPage, isLoading } = useQuery({
+    queryKey: ['products', search, lowStock, page],
     queryFn: () =>
       api
-        .get('/products', { params: { search: search || undefined, lowStock: lowStock || undefined } })
-        .then((r) => r.data),
+        .get('/products', {
+          params: {
+            search: search || undefined,
+            lowStock: lowStock || undefined,
+            page,
+            pageSize: PAGE_SIZE,
+          },
+        })
+        .then(
+          (r) =>
+            r.data as {
+              items: any[];
+              total: number;
+              page: number;
+              pageSize: number;
+              totalPages: number;
+            }
+        ),
+    placeholderData: keepPreviousData,
+  });
+
+  const products = productPage?.items ?? [];
+  const totalProducts = productPage?.total ?? 0;
+  const totalPages = productPage?.totalPages ?? 1;
+
+  const historyEnabled = Boolean(historyProduct?.id);
+  const {
+    data: movements = [],
+    isLoading: movementsLoading,
+    isError: movementsError,
+  } = useQuery({
+    queryKey: ['product-movements', historyProduct?.id],
+    queryFn: () => api.get(`/products/${historyProduct.id}/movements`).then((r) => r.data),
+    enabled: historyEnabled,
+    retry: false,
   });
 
   const { data: categories = [] } = useQuery({
@@ -368,12 +424,18 @@ export default function ProductsPage() {
           <input
             placeholder="Search products..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             className="input-glass h-9 w-full rounded-xl pl-9 pr-3 text-sm"
           />
         </div>
         <button
-          onClick={() => setLowStock(!lowStock)}
+          onClick={() => {
+            setPage(1);
+            setLowStock(!lowStock);
+          }}
           className={cn(
             'flex items-center gap-2 px-4 h-9 rounded-xl text-sm font-semibold border transition-all',
             lowStock
@@ -389,7 +451,7 @@ export default function ProductsPage() {
       {/* Table */}
       <div className="glass rounded-2xl overflow-hidden">
         <div className="px-6 py-4" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-          <h2 className="text-sm font-semibold text-white/80">Products ({products.length})</h2>
+          <h2 className="text-sm font-semibold text-white/80">Products ({totalProducts})</h2>
         </div>
         {isLoading ? (
           <div className="flex justify-center py-16">
@@ -459,6 +521,13 @@ export default function ProductsPage() {
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm text-right">
                       <div className="flex justify-end gap-1.5">
+                        <button
+                          onClick={() => setHistoryProduct(product)}
+                          title="Stock history"
+                          className="h-8 w-8 rounded-xl flex items-center justify-center text-white/30 hover:text-emerald-400 hover:bg-emerald-500/10 border border-white/8 transition-all"
+                        >
+                          <ClockCounterClockwise className="h-3.5 w-3.5" />
+                        </button>
                         {product.barcode && (
                           <button
                             onClick={() => { setLabelProduct(product); setCopies(1); }}
@@ -495,6 +564,32 @@ export default function ProductsPage() {
             </TableBody>
           </Table>
         )}
+
+        {/* Pagination */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 px-6 py-3"
+          style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
+        >
+          <p className="text-xs text-white/40">
+            Page {page} of {totalPages} · {totalProducts} product{totalProducts === 1 ? '' : 's'}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1 || isLoading}
+              className="h-8 px-3 rounded-xl text-xs font-semibold border border-white/10 text-white/60 hover:text-white hover:bg-white/8 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Previous
+            </button>
+            <button
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={page >= totalPages || isLoading}
+              className="h-8 px-3 rounded-xl text-xs font-semibold border border-white/10 text-white/60 hover:text-white hover:bg-white/8 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Dialog */}
@@ -783,6 +878,63 @@ export default function ProductsPage() {
               </button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Stock history dialog */}
+      <Dialog open={Boolean(historyProduct)} onOpenChange={(open) => !open && setHistoryProduct(null)}>
+        <DialogContent className="glass-heavy rounded-2xl border-white/10 shadow-2xl p-0 overflow-hidden text-white max-w-2xl mx-4">
+          <div className="px-6 py-5" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <h2 className="text-lg font-bold text-white">Stock history</h2>
+            <p className="text-xs text-white/45 mt-0.5">
+              {historyProduct?.name} · {historyProduct?.sku}
+            </p>
+          </div>
+          <div className="px-6 py-4 max-h-[60vh] overflow-y-auto">
+            {movementsLoading ? (
+              <div className="flex justify-center py-10">
+                <div className="h-6 w-6 rounded-full border-2 border-blue-500/30 border-t-blue-400 animate-spin" />
+              </div>
+            ) : movementsError ? (
+              <p className="py-8 text-center text-sm text-white/40">
+                Stock history is not available yet. The database migration has to be applied first.
+              </p>
+            ) : movements.length === 0 ? (
+              <p className="py-8 text-center text-sm text-white/40">No stock movements recorded yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {(movements as any[]).map((movement) => (
+                  <li
+                    key={movement.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-white/8 bg-white/4 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white/85">
+                        {movementLabels[movement.type] ?? movement.type}
+                        {movement.reason ? (
+                          <span className="ml-2 text-xs font-normal text-white/40">{movement.reason}</span>
+                        ) : null}
+                      </p>
+                      <p className="text-[11px] text-white/35 mt-0.5">
+                        {formatDate(movement.createdAt)}
+                        {movement.reference ? ` · ${movement.reference}` : ''}
+                        {movement.user?.name ? ` · ${movement.user.name}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={cn(
+                        'shrink-0 text-sm font-bold tabular-nums',
+                        movement.quantity > 0 ? 'text-emerald-400' : 'text-rose-400'
+                      )}
+                    >
+                      {movement.quantity > 0 ? '+' : ''}
+                      {movement.quantity}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 
