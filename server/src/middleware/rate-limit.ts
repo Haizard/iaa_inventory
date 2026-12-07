@@ -19,18 +19,33 @@ interface Options {
   key?: (req: Request) => string | undefined;
 }
 
+export interface RateLimiter {
+  (req: Request, res: Response, next: NextFunction): void;
+  /**
+   * Clears the counter for this request's key.
+   *
+   * Sign-in only counts *failed* attempts: a successful login calls this, so
+   * ordinary day-to-day use can never accumulate into a lockout.
+   */
+  reset: (req: Request) => void;
+}
+
 export function rateLimit({
   windowMs = 15 * 60_000,
   max = 10,
   message = 'Too many attempts. Please wait a few minutes and try again.',
   key,
-}: Options = {}) {
+}: Options = {}): RateLimiter {
   const hits = new Map<string, Entry>();
 
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const now = Date.now();
+  const entryKeyFor = (req: Request): string => {
     const identity = key?.(req)?.trim().toLowerCase() || req.ip || 'unknown';
-    const entryKey = `${req.baseUrl}${req.path}|${identity}`;
+    return `${req.baseUrl}${req.path}|${identity}`;
+  };
+
+  const limiter = ((req: Request, res: Response, next: NextFunction): void => {
+    const now = Date.now();
+    const entryKey = entryKeyFor(req);
     const entry = hits.get(entryKey);
 
     if (!entry || entry.resetAt <= now) {
@@ -55,5 +70,11 @@ export function rateLimit({
     }
 
     next();
+  }) as RateLimiter;
+
+  limiter.reset = (req: Request): void => {
+    hits.delete(entryKeyFor(req));
   };
+
+  return limiter;
 }

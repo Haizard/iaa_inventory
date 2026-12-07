@@ -88,4 +88,37 @@ describe('rateLimit', () => {
     });
     expect(allowed).toBe(true);
   });
+
+  it('reset() clears the counter so a successful sign-in never locks the account', () => {
+    const limiter = rateLimit({ max: 1, windowMs: 60_000 });
+    const req = makeReq();
+
+    limiter(req, makeRes(), () => {});
+    const blocked = makeRes();
+    limiter(req, blocked, () => {});
+    expect(blocked.statusCode).toBe(429);
+
+    limiter.reset(req);
+
+    let allowed = false;
+    limiter(req, makeRes(), () => {
+      allowed = true;
+    });
+    expect(allowed).toBe(true);
+  });
+
+  it('reset() only clears the key it was given', () => {
+    const limiter = rateLimit({ max: 1, windowMs: 60_000, key: (req) => req.body?.email });
+
+    limiter(makeReq({ email: 'a@example.com' }), makeRes(), () => {});
+    limiter(makeReq({ email: 'b@example.com' }), makeRes(), () => {});
+
+    limiter.reset(makeReq({ email: 'a@example.com' }));
+
+    let bBlocked = false;
+    const b = makeRes();
+    limiter(makeReq({ email: 'b@example.com' }), b, () => {});
+    bBlocked = b.statusCode === 429;
+    expect(bBlocked).toBe(true);
+  });
 });

@@ -79,6 +79,29 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* A custom role can legitimately exist with nothing ticked yet. Say so
+          instead of leaving the user staring at an almost empty console. */}
+      {perms.permissions.length === 0 && (
+        <div
+          className="glass rounded-2xl p-4"
+          style={{ background: 'linear-gradient(135deg,rgba(245,158,11,0.16),rgba(245,158,11,0.05))', borderColor: 'rgba(245,158,11,0.3)' }}
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20">
+              <Warning size={18} weight="bold" className="text-amber-300" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-white">Your role has no permissions yet</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/55">
+                You are signed in as <span className="font-semibold text-white/80">{role}</span>, but no
+                modules are enabled for it. Ask an administrator to open <strong>Roles</strong> and tick
+                the permissions you need.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Invoicing quick actions ── */}
       {perms.canViewInvoices && (
         <div

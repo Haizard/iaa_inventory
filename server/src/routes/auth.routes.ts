@@ -37,6 +37,14 @@ const loginLimiter = rateLimit({
   key: (req) => (typeof req.body?.email === 'string' ? req.body.email : undefined),
 });
 
+/**
+ * Deliberately does not reveal whether the address exists: the same text is
+ * returned for an unknown email and for a wrong password. The second sentence
+ * points staff at the two things that actually fix it.
+ */
+const INVALID_CREDENTIALS =
+  'Email or password is incorrect. If you were just given an account, ask your administrator to confirm the email address and set your password.';
+
 const resetLimiter = rateLimit({
   windowMs: 60 * 60_000,
   max: 5,
@@ -77,15 +85,19 @@ router.post(
         select: { ...USER_SELECT, password: true },
       });
       if (!user) {
-        res.status(401).json({ message: 'Invalid credentials' });
+        res.status(401).json({ message: INVALID_CREDENTIALS });
         return;
       }
 
       const valid = await bcrypt.compare(password, user.password);
       if (!valid) {
-        res.status(401).json({ message: 'Invalid credentials' });
+        res.status(401).json({ message: INVALID_CREDENTIALS });
         return;
       }
+
+      // A successful sign-in must not count towards the lockout, otherwise
+      // ordinary use eventually blocks the account for 15 minutes.
+      loginLimiter.reset(req);
 
       res.json({
         token: signToken(user),
@@ -97,8 +109,9 @@ router.post(
           role: user.role,
         },
       });
-    } catch {
-      res.status(500).json({ message: 'Server error' });
+    } catch (error) {
+      console.error('[auth/login]', error);
+      res.status(500).json({ message: 'Could not sign you in right now. Please try again in a moment.' });
     }
   }
 );

@@ -19,6 +19,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -46,16 +47,19 @@ export default function LoginPage() {
 
   const onSubmit = async (data: FormData) => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api.post('/auth/login', data);
       setAuth(res.data.user, res.data.token);
       navigate('/admin');
     } catch (err: any) {
-      toast({
-        title: 'Login failed',
-        description: err.response?.data?.message || 'Invalid credentials',
-        variant: 'destructive',
-      });
+      const message =
+        err.response?.data?.message ||
+        (err.response?.status === 429
+          ? 'Too many sign-in attempts. Try again in a few minutes.'
+          : 'Could not sign you in. Check your email and password and try again.');
+      setError(message);
+      toast({ title: 'Login failed', description: message, variant: 'destructive' });
     } finally {
       setLoading(false);
     }
@@ -112,6 +116,15 @@ export default function LoginPage() {
                 </div>
                 {errors.password && <p className="text-xs text-rose-400 mt-1">{errors.password.message}</p>}
               </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs leading-relaxed text-rose-200"
+                >
+                  {error}
+                </div>
+              )}
 
               <button
                 type="submit"

@@ -33,12 +33,18 @@ export const authenticate = async (
 
   const token = authHeader.split(' ')[1];
 
+  // Only a bad token is an authentication failure. Everything after this point
+  // is infrastructure, and must not be reported as 401 — the client treats 401
+  // as "your session is gone" and signs the user out.
+  let decoded: { id: string; email: string };
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as {
-      id: string;
-      email: string;
-    };
+    decoded = jwt.verify(token, process.env.JWT_SECRET as string) as { id: string; email: string };
+  } catch {
+    res.status(401).json({ message: 'Your session has expired. Please sign in again.' });
+    return;
+  }
 
+  try {
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
       select: {
@@ -51,7 +57,7 @@ export const authenticate = async (
     });
 
     if (!user) {
-      res.status(401).json({ message: 'Account no longer exists' });
+      res.status(401).json({ message: 'This account no longer exists. Ask an administrator for a new one.' });
       return;
     }
 
@@ -65,8 +71,11 @@ export const authenticate = async (
     };
 
     next();
-  } catch {
-    res.status(401).json({ message: 'Invalid or expired token' });
+  } catch (error) {
+    // A database hiccup must not look like an expired session: the client
+    // would drop the token and bounce the user back to the sign-in screen.
+    console.error('[auth] could not load the signed-in user:', error);
+    res.status(503).json({ message: 'Could not verify your session right now. Please try again.' });
   }
 };
 
