@@ -10,6 +10,8 @@ import LoginPage from '@/pages/LoginPage';
 import DashboardPage from '@/pages/DashboardPage';
 import ProductsPage from '@/pages/ProductsPage';
 import CategoriesPage from '@/pages/CategoriesPage';
+import BrandsPage from '@/pages/BrandsPage';
+import ResetPasswordPage from '@/pages/ResetPasswordPage';
 import SuppliersPage from '@/pages/SuppliersPage';
 import SalesPage from '@/pages/SalesPage';
 import OrderHistoryPage from '@/pages/OrderHistoryPage';
@@ -33,6 +35,7 @@ const BarcodeLookupPage = lazy(() => import('@/site/pages/BarcodeLookupPage'));
 const AiShopPage = lazy(() => import('@/site/pages/AiShopPage'));
 const CustomerPortalPage = lazy(() => import('@/pages/CustomerPortalPage'));
 const CustomerLoginPage = lazy(() => import('@/pages/CustomerLoginPage'));
+const CustomerResetPasswordPage = lazy(() => import('@/pages/CustomerResetPasswordPage'));
 const CustomerRegisterPage = lazy(() => import('@/pages/CustomerRegisterPage'));
 
 const queryClient = new QueryClient({
@@ -70,12 +73,14 @@ export default function App() {
             {/* Customer portal */}
             <Route path="/portal/login" element={<CustomerLoginPage />} />
             <Route path="/portal/register" element={<CustomerRegisterPage />} />
+            <Route path="/portal/reset-password" element={<CustomerResetPasswordPage />} />
             <Route element={<CustomerProtectedRoute />}>
               <Route path="/portal" element={<CustomerPortalPage />} />
             </Route>
 
             {/* Staff console */}
             <Route path="/admin/login" element={<LoginPage />} />
+            <Route path="/admin/reset-password" element={<ResetPasswordPage />} />
             <Route
               path="/admin"
               element={
@@ -93,6 +98,10 @@ export default function App() {
               <Route
                 path="categories"
                 element={<RequirePermission permission="categories.read"><CategoriesPage /></RequirePermission>}
+              />
+              <Route
+                path="brands"
+                element={<RequirePermission permission="products.read"><BrandsPage /></RequirePermission>}
               />
               <Route
                 path="suppliers"

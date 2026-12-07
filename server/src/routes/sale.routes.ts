@@ -6,6 +6,12 @@ const router = Router();
 router.use(authenticate);
 router.use(requireModule('sales'));
 
+const SALE_STATUSES = ['COMPLETED', 'PENDING', 'CANCELLED'] as const;
+type SaleStatus = (typeof SALE_STATUSES)[number];
+
+/** Thrown inside a transaction to abort it with a customer-facing message. */
+class StockError extends Error {}
+
 // GET /api/sales
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -47,52 +53,61 @@ router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const { items } = req.body;
 
-  if (!items || !Array.isArray(items) || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0) {
     res.status(400).json({ message: 'Sale must have at least one item' });
     return;
   }
 
-  try {
-    // Verify stock availability
-    for (const item of items) {
-      const product = await prisma.product.findUnique({ where: { id: item.productId } });
-      if (!product) {
-        res.status(404).json({ message: `Product ${item.productId} not found` });
-        return;
-      }
-      if (product.quantity < item.quantity) {
-        res.status(400).json({ message: `Insufficient stock for ${product.name}` });
-        return;
-      }
+  for (const item of items) {
+    const quantity = Number(item?.quantity);
+    const unitPrice = Number(item?.unitPrice);
+
+    if (!item?.productId || !Number.isInteger(quantity) || quantity <= 0) {
+      res.status(400).json({ message: 'Every sale item needs a product and a whole quantity above zero' });
+      return;
     }
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      res.status(400).json({ message: 'Every sale item needs a valid unit price' });
+      return;
+    }
+  }
 
-    const invoiceNo = `INV-${Date.now()}`;
-    let totalAmount = 0;
-
+  try {
     const sale = await prisma.$transaction(async (tx) => {
-      // Calculate totals and update stock
-      const saleItemsData = await Promise.all(
-        items.map(async (item: { productId: string; quantity: number; unitPrice: number }) => {
-          const subtotal = item.quantity * item.unitPrice;
-          totalAmount += subtotal;
+      const saleItemsData: { productId: string; quantity: number; unitPrice: number; subtotal: number }[] = [];
+      let totalAmount = 0;
 
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { quantity: { decrement: item.quantity } },
-          });
+      for (const item of items) {
+        const productId = String(item.productId);
+        const quantity = Number(item.quantity);
+        const unitPrice = Number(item.unitPrice);
 
-          return {
-            productId: item.productId,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            subtotal,
-          };
-        })
-      );
+        const product = await tx.product.findUnique({
+          where: { id: productId },
+          select: { name: true },
+        });
+        if (!product) throw new StockError(`Product ${productId} not found`);
+
+        // Conditional decrement: the update only lands while the row still has
+        // enough stock, so two concurrent checkouts cannot oversell. Checking
+        // stock in a separate query before the transaction (the previous
+        // approach) left a window where both sales passed the check.
+        const updated = await tx.product.updateMany({
+          where: { id: productId, quantity: { gte: quantity } },
+          data: { quantity: { decrement: quantity } },
+        });
+        if (updated.count === 0) {
+          throw new StockError(`Insufficient stock for ${product.name}`);
+        }
+
+        const subtotal = quantity * unitPrice;
+        totalAmount += subtotal;
+        saleItemsData.push({ productId, quantity, unitPrice, subtotal });
+      }
 
       return tx.sale.create({
         data: {
-          invoiceNo,
+          invoiceNo: `INV-${Date.now()}`,
           totalAmount,
           userId: req.user!.id,
           customerId: req.body.customerId || null,
@@ -107,22 +122,77 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
     });
 
     res.status(201).json(sale);
-  } catch {
+  } catch (error) {
+    if (error instanceof StockError) {
+      res.status(400).json({ message: error.message });
+      return;
+    }
     res.status(500).json({ message: 'Server error' });
   }
 });
 
 // PATCH /api/sales/:id/status
+// Cancelling a sale puts its quantities back on the shelf; reopening a
+// cancelled sale takes them off again.
 router.patch('/:id/status', async (req: AuthRequest, res: Response): Promise<void> => {
+  const status = String(req.body.status ?? '').toUpperCase();
+
+  if (!SALE_STATUSES.includes(status as SaleStatus)) {
+    res.status(400).json({ message: `Status must be one of ${SALE_STATUSES.join(', ')}` });
+    return;
+  }
+
   try {
-    const sale = await prisma.sale.update({
+    const sale = await prisma.sale.findUnique({
       where: { id: String(req.params.id) },
-      data: { status: req.body.status },
+      include: { items: true },
     });
-    res.json(sale);
-  } catch (err: any) {
-    if (err.code === 'P2025') {
+
+    if (!sale) {
       res.status(404).json({ message: 'Sale not found' });
+      return;
+    }
+
+    if (sale.status === status) {
+      res.json(sale);
+      return;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const restoring = status === 'CANCELLED';
+      const reopening = sale.status === 'CANCELLED';
+
+      if (restoring) {
+        for (const item of sale.items) {
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { quantity: { increment: item.quantity } },
+          });
+        }
+      }
+
+      if (reopening && !restoring) {
+        for (const item of sale.items) {
+          const applied = await tx.product.updateMany({
+            where: { id: item.productId, quantity: { gte: item.quantity } },
+            data: { quantity: { decrement: item.quantity } },
+          });
+          if (applied.count === 0) {
+            throw new StockError('Not enough stock to reopen this sale. Receive stock first.');
+          }
+        }
+      }
+
+      return tx.sale.update({
+        where: { id: sale.id },
+        data: { status: status as SaleStatus },
+      });
+    });
+
+    res.json(updated);
+  } catch (error) {
+    if (error instanceof StockError) {
+      res.status(400).json({ message: error.message });
       return;
     }
     res.status(500).json({ message: 'Server error' });

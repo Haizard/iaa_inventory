@@ -28,6 +28,25 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
 import { usePermissions } from '@/hooks/use-permissions';
 import BarcodeLabel from '@/components/BarcodeLabel';
+import { productImageUrl } from '@/site/lib/product-images';
+
+/** Catalogue photo for a row, falling back to the shot shipped with the SKU. */
+function ProductThumb({
+  product,
+  size = 'h-12 w-12',
+}: {
+  product: { name: string; sku: string; imageUrl?: string | null };
+  size?: string;
+}) {
+  const src = productImageUrl(product);
+  return src ? (
+    <img src={src} alt={product.name} className={`${size} rounded-xl object-cover`} />
+  ) : (
+    <div className={`${size} rounded-xl bg-white/5 flex items-center justify-center`}>
+      <Package className="h-5 w-5 text-white/30" />
+    </div>
+  );
+}
 
 const optionalNumber = z.preprocess(
   (value) => (value === '' || value === null || value === undefined ? undefined : value),
@@ -40,7 +59,13 @@ const schema = z.object({
   barcode: z.string().optional(),
   shortDescription: z.string().optional(),
   description: z.string().optional(),
-  imageUrl: z.string().url('Must be a valid URL').optional().or(z.literal('')),
+  imageUrl: z
+    .string()
+    .refine(
+      (value) => value === '' || /^https?:\/\//i.test(value) || value.startsWith('/'),
+      'Use an https:// URL or a path starting with /'
+    )
+    .optional(),
   productType: z.enum(['PHYSICAL', 'DIGITAL', 'SERVICE', 'BUNDLE', 'VARIABLE']).default('PHYSICAL'),
   price: z.coerce.number().min(0),
   costPrice: z.coerce.number().min(0),
@@ -104,6 +129,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState('');
   const [lowStock, setLowStock] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [editProduct, setEditProduct] = useState<any>(null);
   const [labelProduct, setLabelProduct] = useState<any>(null);
   const [copies, setCopies] = useState(1);
@@ -131,6 +157,33 @@ export default function ProductsPage() {
     queryFn: () => api.get('/suppliers').then((r) => r.data),
     enabled: perms.canCreateProduct || perms.canEditProduct,
   });
+
+  const uploadImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (file.size > 8 * 1024 * 1024) {
+      toast({ title: 'Image must be 8 MB or smaller', variant: 'destructive' });
+      return;
+    }
+
+    setUploadingImage(true);
+    try {
+      const response = await api.post('/products/image', file, {
+        headers: { 'Content-Type': file.type },
+      });
+      setValue('imageUrl', response.data.url, { shouldDirty: true, shouldValidate: true });
+      toast({ title: 'Image uploaded' });
+    } catch (err: any) {
+      toast({
+        title: err.response?.data?.message || 'Upload failed',
+        variant: 'destructive',
+      });
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<FormInput, any, FormData>({
     resolver: zodResolver(schema) as any,
@@ -373,17 +426,7 @@ export default function ProductsPage() {
                 products.map((product: any) => (
                   <TableRow key={product.id} className="glass-row border-b transition-colors" style={{ borderColor: 'rgba(255,255,255,0.05)' }}>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
-                      {product.imageUrl ? (
-                        <img
-                          src={product.imageUrl}
-                          alt={product.name}
-                          className="h-12 w-12 rounded-xl object-cover"
-                        />
-                      ) : (
-                        <div className="h-12 w-12 rounded-xl bg-white/5 flex items-center justify-center">
-                          <Package className="h-5 w-5 text-white/30" />
-                        </div>
-                      )}
+                      <ProductThumb product={product} />
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
                       <span className="font-semibold text-white/90">{product.name}</span>
@@ -673,9 +716,36 @@ export default function ProductsPage() {
                 <p className="text-[10px] font-bold uppercase tracking-widest text-white/30">Media & Status</p>
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div className="md:col-span-2">
-                    <label className="text-xs font-medium text-white/60 mb-1.5 block">Product Image URL</label>
-                    <input {...register('imageUrl')} placeholder="https://..." className="input-glass h-10 w-full rounded-xl px-3 text-sm" />
+                    <label className="text-xs font-medium text-white/60 mb-1.5 block">Product Image</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        {...register('imageUrl')}
+                        placeholder="https://... or upload a photo"
+                        className="input-glass h-10 w-full rounded-xl px-3 text-sm"
+                      />
+                      <label
+                        className={`flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-semibold transition-all hover:bg-white/10 ${uploadingImage ? 'pointer-events-none opacity-50' : 'text-white/70'}`}
+                      >
+                        {uploadingImage ? 'Uploading…' : 'Upload'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="hidden"
+                          onChange={uploadImage}
+                        />
+                      </label>
+                    </div>
                     {errors.imageUrl && <p className="text-xs text-rose-400 mt-1">{errors.imageUrl.message}</p>}
+                    <p className="mt-1 text-[10px] text-white/30">
+                      Uploads need Supabase Storage; a hosted https:// URL works without it.
+                    </p>
+                    {productImageUrl({ sku: watch('sku') || '', imageUrl: watch('imageUrl') }) && (
+                      <img
+                        src={productImageUrl({ sku: watch('sku') || '', imageUrl: watch('imageUrl') }) as string}
+                        alt="Product preview"
+                        className="mt-2 h-20 w-20 rounded-xl border border-white/10 object-cover"
+                      />
+                    )}
                   </div>
                   <div>
                     <label className="text-xs font-medium text-white/60 mb-1.5 block">Status</label>

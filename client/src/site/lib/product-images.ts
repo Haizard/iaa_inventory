@@ -1,5 +1,3 @@
-import type { PublicProduct } from './store';
-
 /**
  * Product photography shipped in `client/public/products`, one studio shot per
  * catalogue SKU. Used when a product has no `imageUrl` of its own.
@@ -27,7 +25,10 @@ export const PRODUCT_IMAGES: Record<string, string> = {
   'PPE-003': '/products/ppe-003.jpg',
 };
 
-export function productImageUrl(product: Pick<PublicProduct, 'sku' | 'imageUrl'>): string | null {
+export function productImageUrl(product: {
+  sku: string;
+  imageUrl?: string | null;
+}): string | null {
   if (product.imageUrl) return product.imageUrl;
   return PRODUCT_IMAGES[product.sku.toUpperCase()] ?? null;
 }

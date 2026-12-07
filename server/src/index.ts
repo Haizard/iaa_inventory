@@ -28,6 +28,10 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Vercel terminates TLS in front of the function; trust the forwarded address so
+// rate limiting keys on the visitor rather than the proxy.
+app.set('trust proxy', 1);
+
 // Middleware
 app.use(cors({ origin: process.env.CORS_ORIGIN || true, credentials: true }));
 app.use(express.json());
@@ -73,6 +77,8 @@ app.get('/api/health', async (_req, res) => {
     cronSecret: Boolean(process.env.CRON_SECRET),
     geminiApiKey: Boolean(process.env.GEMINI_API_KEY),
     geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    mailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM),
+    imageStorageConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
   };
 
   let database: 'ok' | 'error' = 'error';

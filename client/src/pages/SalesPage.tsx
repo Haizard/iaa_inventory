@@ -15,6 +15,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { cn } from '@/lib/utils';
 import { generateSaleReceipt, printReceiptHtml } from '@/lib/pdf';
 import BarcodeScanner from '@/components/BarcodeScanner';
+import { productImageUrl } from '@/site/lib/product-images';
 
 interface CartItem {
   productId: string;
@@ -99,7 +100,7 @@ export default function SalesPage() {
         if (ex.quantity >= p.quantity) { toast({ title: `Only ${p.quantity} in stock`, variant: 'destructive' }); return prev; }
         return prev.map(i => i.productId === p.id ? { ...i, quantity: i.quantity + 1, stock: p.quantity } : i);
       }
-      return [...prev, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, unitPrice: Number(p.price), stock: p.quantity, imageUrl: p.imageUrl || undefined }];
+      return [...prev, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, unitPrice: Number(p.price), stock: p.quantity, imageUrl: productImageUrl(p) ?? undefined }];
     });
   }, []);
 
@@ -548,10 +549,10 @@ export default function SalesPage() {
                     style={{ background: 'rgba(255,255,255,0.06)', border: inCart ? 'none' : '1px solid rgba(255,255,255,0.09)', boxShadow: '0 4px 20px rgba(0,0,0,0.35)', backdropFilter: 'blur(12px)' }}>
 
                     {/* image / gradient top */}
-                    <div className={cn('w-full relative overflow-hidden', p.imageUrl ? 'h-44' : 'h-32')}>
-                      {p.imageUrl ? (
+                    <div className={cn('w-full relative overflow-hidden', productImageUrl(p) ? 'h-44' : 'h-32')}>
+                      {productImageUrl(p) ? (
                         <img
-                          src={p.imageUrl}
+                          src={productImageUrl(p) as string}
                           alt={p.name}
                           className="w-full h-full object-contain"
                           style={{ background: 'rgba(0,0,0,0.25)' }}

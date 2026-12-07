@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
-  House, Package, Tag, Building, ShoppingCart,
+  House, Package, Tag, Medal, Building, ShoppingCart,
   TrendUp, SignOut, List, X, Users, UserGear, ChartBar, Gear, ShieldCheck, Receipt, Sparkle,
 } from '@phosphor-icons/react';
 import midrockLogo from '@/assets/midrock-logo.jpg';
@@ -43,6 +43,9 @@ export default function Layout() {
     { to: '/admin/ai', label: 'AI Assistants', icon: Sparkle, end: false },
     ...(perms.canViewProducts
       ? [{ to: '/admin/products', label: 'Products', icon: Package, end: false }]
+      : []),
+    ...(perms.canViewProducts
+      ? [{ to: '/admin/brands', label: 'Brands', icon: Medal, end: false }]
       : []),
     ...(perms.canViewCategories
       ? [{ to: '/admin/categories', label: 'Categories', icon: Tag, end: false }]

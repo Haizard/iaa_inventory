@@ -79,6 +79,11 @@ router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => 
       res.status(404).json({ message: 'Brand not found' });
       return;
     }
+    // Products still reference this brand.
+    if (err.code === 'P2003') {
+      res.status(409).json({ message: 'Move or remove this brand\u2019s products first.' });
+      return;
+    }
     res.status(500).json({ message: 'Server error' });
   }
 });

@@ -1,4 +1,4 @@
-import { Router, Response } from 'express';
+import express, { Router, Response } from 'express';
 import { body, validationResult } from 'express-validator';
 import prisma from '../lib/prisma';
 import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
@@ -158,6 +158,68 @@ router.post('/barcodes/generate-missing', async (_req: AuthRequest, res: Respons
     res.status(500).json({ message: 'Unable to generate barcodes' });
   }
 });
+
+// POST /api/products/image — upload a product photo (binary body, image/*)
+// Stored in Supabase Storage when configured; the product keeps the public URL.
+router.post(
+  '/image',
+  express.raw({ type: 'image/*', limit: '8mb' }),
+  async (req: AuthRequest, res: Response): Promise<void> => {
+    const supabaseUrl = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const bucket = process.env.SUPABASE_BUCKET || 'product-images';
+
+    if (!supabaseUrl || !serviceKey) {
+      res.status(503).json({
+        message:
+          'Image storage is not configured. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_BUCKET, or paste an image URL instead.',
+      });
+      return;
+    }
+
+    const contentType = String(req.headers['content-type'] || '').split(';')[0].toLowerCase();
+    const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[contentType];
+
+    if (!extension) {
+      res.status(415).json({ message: 'Upload a JPEG, PNG, WebP or GIF image' });
+      return;
+    }
+
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || body.length === 0) {
+      res.status(400).json({ message: 'The uploaded file is empty' });
+      return;
+    }
+
+    const filePath = `products/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+
+    try {
+      const upload = await fetch(`${supabaseUrl}/storage/v1/object/${bucket}/${filePath}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+          'Content-Type': contentType,
+          'x-upsert': 'true',
+        },
+        body,
+      });
+
+      if (!upload.ok) {
+        console.error('[products] storage upload failed:', upload.status, await upload.text());
+        res.status(502).json({ message: 'The image could not be stored. Check the Supabase bucket settings.' });
+        return;
+      }
+
+      res.status(201).json({
+        url: `${supabaseUrl}/storage/v1/object/public/${bucket}/${filePath}`,
+      });
+    } catch (error) {
+      console.error('[products] storage upload error:', error);
+      res.status(502).json({ message: 'The image could not be stored right now.' });
+    }
+  }
+);
 
 // GET /api/products/:id
 router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {

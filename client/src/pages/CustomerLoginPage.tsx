@@ -19,6 +19,26 @@ export default function CustomerLoginPage() {
   const navigate = useNavigate();
   const setAuth = useCustomerAuthStore((s) => s.setAuth);
   const [loading, setLoading] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+
+  const requestReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setForgotLoading(true);
+    try {
+      await customerApi.post('/customer-auth/forgot-password', { email: forgotEmail });
+      setForgotSent(true);
+    } catch (err: any) {
+      toast({
+        title: err.response?.data?.message || 'Could not send the reset link',
+        variant: 'destructive',
+      });
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -74,6 +94,42 @@ export default function CustomerLoginPage() {
                 {loading ? 'Signing in...' : 'Sign In'}
               </button>
             </form>
+
+            <div className="mt-4 text-center">
+              {forgotSent ? (
+                <p className="text-xs leading-relaxed text-emerald-200/80">
+                  If {forgotEmail} has an account, a reset link is on its way.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen((value) => !value)}
+                  className="text-xs text-white/40 transition-colors hover:text-white/80"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
+
+            {forgotOpen && !forgotSent && (
+              <form onSubmit={requestReset} className="mt-3 space-y-2">
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(event) => setForgotEmail(event.target.value)}
+                  placeholder="Your account email"
+                  className="input-glass h-10 w-full rounded-xl px-3 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="h-9 w-full rounded-xl border border-white/12 bg-white/5 text-xs font-semibold text-white/75 transition-all hover:bg-white/10 disabled:opacity-50"
+                >
+                  {forgotLoading ? 'Sending…' : 'Email me a reset link'}
+                </button>
+              </form>
+            )}
 
             <p className="text-center text-xs text-white/30 mt-5">
               No account yet?{' '}
