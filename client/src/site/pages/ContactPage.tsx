@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -9,6 +9,7 @@ import {
   Phone,
   WhatsappLogo,
 } from '@phosphor-icons/react';
+import api from '@/lib/api';
 
 const SALES_EMAIL = 'sales@midrockhardware.co.tz';
 
@@ -55,26 +56,40 @@ export default function ContactPage() {
     message: product ? `I'd like a quote for ${product}.` : '',
   });
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const mailtoHref = useMemo(() => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setError(null);
+
     const subject = product ? `Quote request — ${product}` : 'Website enquiry';
     const body = [
-      `Name: ${form.name}`,
-      `Email: ${form.email}`,
-      `Phone: ${form.phone}`,
       form.company ? `Company: ${form.company}` : '',
-      '',
       form.message,
     ]
       .filter(Boolean)
-      .join('\n');
-    return `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  }, [form, product]);
+      .join('\n\n');
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    window.location.href = mailtoHref;
-    setSent(true);
+    try {
+      await api.post('/public/contact', {
+        name: form.name,
+        email: form.email,
+        phone: form.phone || undefined,
+        subject,
+        message: body,
+      });
+      setSent(true);
+      setForm({ name: '', email: '', phone: '', company: '', message: '' });
+    } catch (err: any) {
+      setError(
+        err.response?.data?.message ||
+          'We could not send your message. Please call +255 712 000 000.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const update = (key: keyof typeof form) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -114,20 +129,26 @@ export default function ContactPage() {
 
             {sent ? (
               <div className="mt-6 rounded-2xl border border-emerald-400/25 bg-emerald-400/10 p-5">
-                <p className="text-sm font-semibold text-emerald-200">Your email draft is ready.</p>
+                <p className="text-sm font-semibold text-emerald-200">
+                  Thank you — your message is with our team.
+                </p>
                 <p className="mt-2 text-xs leading-relaxed text-emerald-100/70">
-                  If your mail app did not open, email us directly at{' '}
+                  We usually reply within one business day. If it is urgent, call{' '}
+                  <a href="tel:+255712000000" className="font-semibold underline">
+                    +255 712 000 000
+                  </a>{' '}
+                  or email{' '}
                   <a href={`mailto:${SALES_EMAIL}`} className="font-semibold underline">
                     {SALES_EMAIL}
-                  </a>{' '}
-                  or call +255 712 000 000.
+                  </a>
+                  .
                 </p>
                 <button
                   type="button"
                   onClick={() => setSent(false)}
                   className="mt-4 text-xs font-semibold text-emerald-200 underline"
                 >
-                  Edit the request
+                  Send another message
                 </button>
               </div>
             ) : (
@@ -196,12 +217,22 @@ export default function ContactPage() {
                   />
                 </label>
 
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200"
+                  >
+                    {error}
+                  </p>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="submit"
-                    className="btn-brand inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white"
+                    disabled={submitting}
+                    className="btn-brand inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                   >
-                    Send request <ArrowUpRight size={15} weight="bold" />
+                    {submitting ? 'Sending…' : 'Send request'} <ArrowUpRight size={15} weight="bold" />
                   </button>
                   <a
                     href={`https://wa.me/255712000000?text=${encodeURIComponent(

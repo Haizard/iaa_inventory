@@ -10,6 +10,8 @@ import {
   Barcode,
   Printer,
   ClockCounterClockwise,
+  Warehouse,
+  X,
 } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -150,6 +152,10 @@ export default function ProductsPage() {
   const [search, setSearch] = useState('');
   const [lowStock, setLowStock] = useState(false);
   const [page, setPage] = useState(1);
+  const [shelf, setShelf] = useState('');
+  const [shelfSearch, setShelfSearch] = useState('');
+  const [unassigned, setUnassigned] = useState(false);
+  const [shelfPanelOpen, setShelfPanelOpen] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<any>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -158,13 +164,16 @@ export default function ProductsPage() {
   const [copies, setCopies] = useState(1);
 
   const { data: productPage, isLoading } = useQuery({
-    queryKey: ['products', search, lowStock, page],
+    queryKey: ['products', search, lowStock, page, shelf, shelfSearch, unassigned],
     queryFn: () =>
       api
         .get('/products', {
           params: {
             search: search || undefined,
             lowStock: lowStock || undefined,
+            shelf: shelf || undefined,
+            shelfSearch: shelfSearch || undefined,
+            unassigned: unassigned || undefined,
             page,
             pageSize: PAGE_SIZE,
           },
@@ -207,6 +216,28 @@ export default function ProductsPage() {
     queryKey: ['brands'],
     queryFn: () => api.get('/brands').then((r) => r.data),
   });
+
+  const { data: shelfData, isLoading: shelvesLoading } = useQuery({
+    queryKey: ['product-shelves'],
+    queryFn: () => api.get('/products/shelves').then((r) => r.data),
+    enabled: shelfPanelOpen || Boolean(shelf) || unassigned,
+  });
+
+  type ShelfEntry = {
+    location: string;
+    productCount: number;
+    totalUnits: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+  };
+  const allShelves: ShelfEntry[] = shelfData?.shelves ?? [];
+  const shelfTotal: number = shelfData?.totalShelves ?? 0;
+  const shelfUnassigned: number = shelfData?.unassigned?.productCount ?? 0;
+  const visibleShelves = shelfSearch.trim()
+    ? allShelves.filter((entry) =>
+        entry.location.toLowerCase().includes(shelfSearch.trim().toLowerCase())
+      )
+    : allShelves;
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers'],
@@ -446,7 +477,126 @@ export default function ProductsPage() {
             <Warning className="h-4 w-4" />
           Low Stock
         </button>
+        <button
+          onClick={() => setShelfPanelOpen((open) => !open)}
+          className={cn(
+            'flex items-center gap-2 px-4 h-9 rounded-xl text-sm font-semibold border transition-all',
+            shelf || unassigned
+              ? 'bg-blue-500/20 border-blue-500/30 text-blue-300'
+              : 'border-white/10 text-white/50 hover:bg-white/8 hover:text-white/80'
+          )}
+        >
+          <Warehouse className="h-4 w-4" />
+          {shelf ? `Shelf ${shelf}` : unassigned ? 'No shelf' : 'Shelves'}
+          {shelfTotal > 0 && !shelf && !unassigned && (
+            <span className="rounded-full bg-white/10 px-1.5 text-[10px]">{shelfTotal}</span>
+          )}
+        </button>
       </div>
+
+      {/* Shelf map — what is stored where */}
+      {shelfPanelOpen && (
+        <div className="glass rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-60">
+              <MagnifyingGlass
+                size={18}
+                weight="bold"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30"
+              />
+              <input
+                placeholder="Find a shelf, e.g. A1 or B-02"
+                value={shelfSearch}
+                onChange={(e) => setShelfSearch(e.target.value)}
+                className="input-glass h-9 w-full rounded-xl pl-9 pr-3 text-sm"
+              />
+            </div>
+            {(shelf || unassigned || shelfSearch) && (
+              <button
+                onClick={() => {
+                  setShelf('');
+                  setUnassigned(false);
+                  setShelfSearch('');
+                  setPage(1);
+                }}
+                className="flex items-center gap-2 px-4 h-9 rounded-xl text-sm font-semibold border border-white/10 text-white/50 hover:bg-white/8 hover:text-white/80 transition-all"
+              >
+                <X className="h-4 w-4" /> Clear
+              </button>
+            )}
+          </div>
+
+          {shelvesLoading ? (
+            <p className="text-xs text-white/40 py-2">Loading shelf map…</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2 max-h-64 overflow-y-auto pr-1">
+                {visibleShelves.length === 0 && (
+                  <p className="text-xs text-white/40 py-2">
+                    {shelfSearch
+                      ? `No shelf matches “${shelfSearch}”.`
+                      : 'No shelves recorded yet. Set a shelf when adding or receiving stock.'}
+                  </p>
+                )}
+                {visibleShelves.map((entry) => (
+                  <button
+                    key={entry.location}
+                    onClick={() => {
+                      setPage(1);
+                      setUnassigned(false);
+                      setShelf(shelf === entry.location ? '' : entry.location);
+                    }}
+                    className={cn(
+                      'rounded-xl border px-3 py-2 text-left transition-all min-w-[9rem]',
+                      shelf === entry.location
+                        ? 'border-blue-500/40 bg-blue-500/15'
+                        : 'border-white/10 bg-white/4 hover:border-white/20 hover:bg-white/8'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold text-white flex items-center gap-1.5">
+                        <Warehouse className="h-3.5 w-3.5 text-blue-300" />
+                        {entry.location}
+                      </span>
+                      <span className="text-[10px] text-white/40">{entry.productCount} items</span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-white/40">
+                      {entry.totalUnits} units
+                      {entry.lowStockCount > 0 && (
+                        <span className="text-amber-300"> · {entry.lowStockCount} low</span>
+                      )}
+                      {entry.outOfStockCount > 0 && (
+                        <span className="text-red-300"> · {entry.outOfStockCount} out</span>
+                      )}
+                    </p>
+                  </button>
+                ))}
+                {shelfUnassigned > 0 && (
+                  <button
+                    onClick={() => {
+                      setPage(1);
+                      setShelf('');
+                      setUnassigned(!unassigned);
+                    }}
+                    className={cn(
+                      'rounded-xl border px-3 py-2 text-left transition-all min-w-[9rem]',
+                      unassigned
+                        ? 'border-amber-500/40 bg-amber-500/15'
+                        : 'border-white/10 bg-white/4 hover:border-white/20 hover:bg-white/8'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold text-white">No shelf</span>
+                      <span className="text-[10px] text-white/40">{shelfUnassigned} items</span>
+                    </div>
+                    <p className="mt-1 text-[10px] text-amber-300/70">Needs a location</p>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Table */}
       <div className="glass rounded-2xl overflow-hidden">
@@ -467,6 +617,7 @@ export default function ProductsPage() {
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Barcode</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Category</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Brand</TableHead>
+                <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Shelf</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Stock</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Cost Price</TableHead>
                 <TableHead className="text-[10px] font-bold uppercase tracking-widest text-white/30 py-3 px-6">Sell Price</TableHead>
@@ -477,7 +628,7 @@ export default function ProductsPage() {
             <TableBody>
               {products.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11}>
+                  <TableCell colSpan={12}>
                     <div className="flex flex-col items-center justify-center py-16 text-white/25">
                       <Package size={48} weight="bold" className="mb-3 opacity-40" />
                       <p className="text-sm">No products found</p>
@@ -503,6 +654,25 @@ export default function ProductsPage() {
                     </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{product.category?.name}</TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">{product.brand?.name || <span className="text-white/20">—</span>}</TableCell>
+                    <TableCell className="py-3 px-6 text-sm">
+                      {product.storageLocation ? (
+                        <button
+                          onClick={() => {
+                            setPage(1);
+                            setUnassigned(false);
+                            setShelf(product.storageLocation);
+                            setShelfPanelOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-semibold text-blue-200 hover:border-blue-500/40 hover:bg-blue-500/15 transition-all"
+                          title={`Show everything on ${product.storageLocation}`}
+                        >
+                          <Warehouse className="h-3 w-3" />
+                          {product.storageLocation}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-amber-300/60">not set</span>
+                      )}
+                    </TableCell>
                     <TableCell className="py-3 px-6 text-white/70 text-sm">
                       {product.quantity} <span className="text-white/30 text-xs">{product.unit}</span>
                     </TableCell>

@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf';
+import { buildReceiptHtml, type ReceiptSale } from '@/components/SaleReceipt';
 
 // ─── colour palette ───────────────────────────────────────────────────────────
 const C = {
@@ -426,50 +427,16 @@ export async function generatePurchaseReceipt(purchase: any) {
 }
 
 /** Print a receipt (opens a print-friendly window) */
-export function printReceiptHtml(sale: any) {
-  const items = (sale.items ?? []).map((i: any) => `
-    <tr>
-      <td>${i.product?.name ?? i.productName ?? '—'}</td>
-      <td style="text-align:center">${i.quantity}</td>
-      <td style="text-align:right">TZS ${Number(i.unitPrice).toLocaleString()}</td>
-      <td style="text-align:right">TZS ${Number(i.subtotal ?? i.quantity * i.unitPrice).toLocaleString()}</td>
-    </tr>`).join('');
-
-  const html = `<!DOCTYPE html><html><head><title>Receipt ${sale.invoiceNo}</title>
-  <style>
-    body { font-family: 'Courier New', monospace; font-size: 12px; margin: 0; padding: 16px; max-width: 320px; }
-    h2 { text-align:center; font-size:14px; margin:0 0 4px; }
-    p  { text-align:center; margin:2px 0; font-size:11px; color:#555; }
-    hr { border:none; border-top:1px dashed #999; margin:8px 0; }
-    table { width:100%; border-collapse:collapse; font-size:11px; }
-    th { text-align:left; border-bottom:1px solid #ccc; padding:3px 2px; }
-    td { padding:2px; }
-    .total { font-weight:bold; font-size:13px; }
-    .footer { text-align:center; font-size:10px; color:#888; margin-top:12px; }
-  </style></head><body>
-  <h2>Midrock Hardware</h2>
-  <p>Inventory &amp; Supply — Arusha, Tanzania</p>
-  <hr/>
-  <p><strong>Invoice:</strong> ${sale.invoiceNo}</p>
-  <p><strong>Date:</strong> ${new Date(sale.createdAt).toLocaleString()}</p>
-  <p><strong>Customer:</strong> ${sale.customer?.name ?? 'Walk-in'}</p>
-  <p><strong>Cashier:</strong> ${sale.user?.name ?? '—'}</p>
-  <hr/>
-  <table>
-    <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Sub</th></tr></thead>
-    <tbody>${items}</tbody>
-  </table>
-  <hr/>
-  <table><tr class="total"><td>TOTAL</td><td colspan="3" style="text-align:right">TZS ${Number(sale.totalAmount).toLocaleString()}</td></tr></table>
-  <div class="footer">Thank you for your purchase!</div>
-  </body></html>`;
-
-  const win = window.open('', '_blank', 'width=380,height=600');
+export function printReceiptHtml(sale: ReceiptSale) {
+  const win = window.open('', '_blank', 'width=380,height=680');
   if (!win) return;
-  win.document.write(html);
+  win.document.open();
+  win.document.write(buildReceiptHtml(sale));
   win.document.close();
   win.focus();
-  setTimeout(() => { win.print(); }, 400);
+  setTimeout(() => {
+    win.print();
+  }, 400);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

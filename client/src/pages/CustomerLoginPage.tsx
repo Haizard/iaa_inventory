@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -17,6 +17,10 @@ type FormData = z.infer<typeof schema>;
 
 export default function CustomerLoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Checkout sends visitors here and expects them back afterwards.
+  const nextParam = searchParams.get('next');
+  const next = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/portal';
   const setAuth = useCustomerAuthStore((s) => s.setAuth);
   const [loading, setLoading] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -49,7 +53,7 @@ export default function CustomerLoginPage() {
     try {
       const res = await customerApi.post('/customer-auth/login', data);
       setAuth(res.data.customer, res.data.token);
-      navigate('/portal');
+      navigate(next);
     } catch (err: any) {
       toast({
         title: 'Customer login failed',

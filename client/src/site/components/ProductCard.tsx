@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, Star } from '@phosphor-icons/react';
+import { ArrowRight, Star, ShoppingBag } from '@phosphor-icons/react';
 import { formatPrice, STOCK_LABEL, STOCK_STYLES, type PublicProduct } from '@/site/lib/store';
 import { productImageUrl } from '@/site/lib/product-images';
+import { useCartStore } from '@/site/lib/cart';
 
 function hashString(value: string): number {
   let hash = 0;
@@ -83,48 +84,78 @@ export function ProductVisual({ product, className = '' }: { product: PublicProd
 }
 
 export default function ProductCard({ product }: { product: PublicProduct }) {
+  const add = useCartStore((state) => state.add);
+  const inStock = product.stockStatus !== 'out_of_stock';
+
+  const addToCart = () => {
+    add({
+      productId: product.id,
+      name: product.name,
+      sku: product.sku,
+      unit: product.unit,
+      price: product.price,
+      currency: product.currency,
+      imageUrl: product.imageUrl ?? null,
+      maxQuantity: Math.max(product.quantityAvailable, 1),
+    });
+  };
+
   return (
-    <Link
-      to={`/products/${product.id}`}
-      className="site-card site-card-hover group flex flex-col overflow-hidden"
-    >
-      <div className="relative">
-        <ProductVisual product={product} className="aspect-[4/3] w-full" />
-        {product.featured && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200 backdrop-blur">
-            <Star size={11} weight="fill" /> Featured
-          </span>
-        )}
-        <span
-          className={`absolute right-3 top-3 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] backdrop-blur ${STOCK_STYLES[product.stockStatus]}`}
-        >
-          {STOCK_LABEL[product.stockStatus]}
-        </span>
-      </div>
-
-      <div className="flex flex-1 flex-col p-5">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-light/80">
-          {product.category?.name ?? 'Uncategorised'}
-        </p>
-        <h3 className="mt-2 text-base font-semibold leading-snug text-white transition-colors group-hover:text-brand-light">
-          {product.name}
-        </h3>
-        {product.shortDescription && (
-          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-white/45">
-            {product.shortDescription}
-          </p>
-        )}
-
-        <div className="mt-5 flex items-end justify-between border-t border-white/8 pt-4">
-          <div>
-            <p className="text-lg font-bold text-white">{formatPrice(product.price, product.currency)}</p>
-            <p className="text-[11px] text-white/35">per {product.unit}</p>
-          </div>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/12 bg-white/5 text-white/50 transition-all group-hover:border-brand/60 group-hover:bg-brand/20 group-hover:text-white">
-            <ArrowRight size={16} weight="bold" />
+    <div className="site-card site-card-hover group flex flex-col overflow-hidden">
+      <Link to={`/products/${product.id}`} className="flex flex-1 flex-col">
+        <div className="relative">
+          <ProductVisual product={product} className="aspect-[4/3] w-full" />
+          {product.featured && (
+            <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-amber-300/30 bg-amber-400/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200 backdrop-blur">
+              <Star size={11} weight="fill" /> Featured
+            </span>
+          )}
+          <span
+            className={`absolute right-3 top-3 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] backdrop-blur ${STOCK_STYLES[product.stockStatus]}`}
+          >
+            {STOCK_LABEL[product.stockStatus]}
           </span>
         </div>
+
+        <div className="flex flex-1 flex-col p-5 pb-4">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-light/80">
+            {product.category?.name ?? 'Uncategorised'}
+          </p>
+          <h3 className="mt-2 text-base font-semibold leading-snug text-white transition-colors group-hover:text-brand-light">
+            {product.name}
+          </h3>
+          {product.shortDescription && (
+            <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-white/45">
+              {product.shortDescription}
+            </p>
+          )}
+        </div>
+      </Link>
+
+      <div className="flex items-end justify-between gap-3 border-t border-white/8 px-5 pb-5 pt-4">
+        <div>
+          <p className="text-lg font-bold text-white">{formatPrice(product.price, product.currency)}</p>
+          <p className="text-[11px] text-white/35">per {product.unit}</p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={addToCart}
+            disabled={!inStock}
+            aria-label={`Add ${product.name} to cart`}
+            className="flex h-9 items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-3 text-xs font-semibold text-white/70 transition-all hover:border-brand/60 hover:bg-brand/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <ShoppingBag size={15} weight="bold" /> Add
+          </button>
+          <Link
+            to={`/products/${product.id}`}
+            aria-label={`View ${product.name}`}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/12 bg-white/5 text-white/50 transition-all hover:border-brand/60 hover:bg-brand/20 hover:text-white"
+          >
+            <ArrowRight size={16} weight="bold" />
+          </Link>
+        </div>
       </div>
-    </Link>
+    </div>
   );
 }

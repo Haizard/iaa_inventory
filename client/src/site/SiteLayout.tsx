@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Receipt, Sparkle } from '@phosphor-icons/react';
+import { List, X, ArrowUpRight, MapPin, Phone, EnvelopeSimple, SignIn, Receipt, Sparkle, ShoppingBag } from '@phosphor-icons/react';
 import logo from '@/assets/midrock-logo.jpg';
 import AssistantWidget from '@/site/components/AssistantWidget';
+import CartDrawer from '@/site/components/CartDrawer';
+import { cartCount, useCartStore } from '@/site/lib/cart';
 
 const NAV = [
   { to: '/', label: 'Home', end: true },
@@ -16,6 +18,9 @@ export default function SiteLayout() {
   const [open, setOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const location = useLocation();
+  const lines = useCartStore((state) => state.lines);
+  const setCartOpen = useCartStore((state) => state.setOpen);
+  const count = cartCount(lines);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -73,6 +78,20 @@ export default function SiteLayout() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
+              className="relative flex h-10 items-center gap-2 rounded-lg border border-white/12 bg-white/5 px-3 text-sm font-medium text-white/70 transition-all hover:border-white/25 hover:bg-white/10 hover:text-white"
+            >
+              <ShoppingBag size={17} weight="bold" />
+              <span className="hidden sm:inline">Cart</span>
+              {count > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
+                  {count}
+                </span>
+              )}
+            </button>
             <Link
               to="/portal/login"
               className="hidden items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/8 px-3.5 py-2 text-sm font-medium text-emerald-200 transition-all hover:border-emerald-400/40 hover:bg-emerald-500/15 sm:inline-flex"
@@ -162,7 +181,10 @@ export default function SiteLayout() {
       </main>
 
       {location.pathname !== '/assistant' && (
-        <AssistantWidget open={assistantOpen} onOpenChange={setAssistantOpen} />
+        <>
+          <AssistantWidget open={assistantOpen} onOpenChange={setAssistantOpen} />
+          <CartDrawer />
+        </>
       )}
 
       <footer className="mt-24 border-t border-white/8 bg-[#04060c]/70">

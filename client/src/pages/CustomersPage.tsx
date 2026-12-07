@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, MagnifyingGlass, PencilSimple, Trash, Users, Receipt } from '@phosphor-icons/react';
+import { Plus, MagnifyingGlass, PencilSimple, Trash, Users, Receipt, CheckCircle, XCircle, Clock } from '@phosphor-icons/react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -37,6 +37,28 @@ export default function CustomersPage() {
     queryKey: ['customers', search],
     queryFn: () =>
       api.get('/customers', { params: { search: search || undefined } }).then((r) => r.data),
+  });
+
+  // Self-registered portal accounts sit here until a staff member lets them in.
+  const { data: pending = [] } = useQuery<any[]>({
+    queryKey: ['customers', 'pending'],
+    queryFn: () => api.get('/customers/pending').then((r) => r.data),
+    enabled: perms.canEditCustomer,
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
+      api.patch(`/customers/${id}/approval`, { approved }),
+    onSuccess: (_res, vars) => {
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      toast({
+        title: vars.approved
+          ? 'Customer approved — they can sign in to the portal now'
+          : 'Approval withdrawn',
+      });
+    },
+    onError: (err: any) =>
+      toast({ title: err.response?.data?.message || 'Error', variant: 'destructive' }),
   });
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<FormData>({
@@ -159,6 +181,59 @@ export default function CustomersPage() {
           <p className="text-xs text-white/40 mt-2 uppercase tracking-widest">Total Sales Made</p>
         </div>
       </div>
+
+      {/* Pending portal registrations — these accounts cannot sign in yet */}
+      {perms.canEditCustomer && pending.length > 0 && (
+        <div
+          className="rounded-2xl border border-amber-400/25 overflow-hidden"
+          style={{ background: 'linear-gradient(135deg,rgba(245,158,11,0.14),rgba(245,158,11,0.04))' }}
+        >
+          <div className="flex items-center gap-3 px-5 py-4 border-b border-amber-400/15">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20">
+              <Clock size={18} weight="bold" className="text-amber-300" />
+            </div>
+            <div className="mr-auto">
+              <p className="text-sm font-bold text-white">
+                {pending.length} account{pending.length === 1 ? '' : 's'} waiting for approval
+              </p>
+              <p className="text-xs text-white/50">
+                These customers registered on the website and cannot sign in until you approve them.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-white/5">
+            {pending.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-white/90">{c.name}</p>
+                  <p className="truncate text-xs text-white/45">
+                    {c.email}
+                    {c.phone ? ` · ${c.phone}` : ''}
+                  </p>
+                </div>
+                <span className="text-[11px] text-white/35">Registered {formatDate(c.createdAt)}</span>
+                <button
+                  onClick={() => approveMutation.mutate({ id: c.id, approved: true })}
+                  disabled={approveMutation.isPending}
+                  className="flex h-8 items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 text-xs font-bold text-emerald-200 border border-emerald-400/30 transition-all hover:bg-emerald-500/30 disabled:opacity-50"
+                >
+                  <CheckCircle size={15} weight="bold" /> Approve
+                </button>
+                <button
+                  onClick={() => {
+                    if (window.confirm(`Reject and delete the registration for ${c.name}?`)) {
+                      deleteMutation.mutate(c.id);
+                    }
+                  }}
+                  className="flex h-8 items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs font-semibold text-white/50 transition-all hover:border-rose-400/30 hover:bg-rose-500/10 hover:text-rose-300"
+                >
+                  <XCircle size={15} weight="bold" /> Reject
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Search */}
       <div className="glass rounded-2xl p-4 flex gap-3 flex-wrap">

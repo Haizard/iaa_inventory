@@ -92,8 +92,9 @@ resolve them at runtime.
 | `/scan` | Barcode lookup (camera or typed code), no login |
 | `/scan/:code` | Public product result for a scanned barcode |
 | `/assistant` | AI seller & customer-service chat (no login) |
+| `/checkout` | Cart checkout (customer sign-in required) |
 | `/about` | Company background |
-| `/contact` | Quote request (opens a pre-filled email) |
+| `/contact` | Enquiry form — saved to the staff inbox and emailed |
 
 ### Staff console
 | Path | Page |
@@ -108,7 +109,9 @@ resolve them at runtime.
 | `/admin/sales/history` | Order history |
 | `/admin/invoices` | Proforma invoices & invoices |
 | `/admin/purchases` | Purchases |
-| `/admin/customers` | Customers |
+| `/admin/customers` | Customers + pending portal registrations |
+| `/admin/orders` | Online orders (confirm, prepare, fulfil, cancel) |
+| `/admin/messages` | Contact inbox |
 | `/admin/reports` | Reports |
 | `/admin/users` | User management (admin) |
 | `/admin/roles` | Roles & permissions (admin) |
@@ -126,6 +129,7 @@ that are `ACTIVE`, sellable and published online are returned.
 | `GET /api/public/barcode/:code` | Product details by scanned barcode/SKU, no auth |
 | `GET /api/public/categories` | Categories with published product counts |
 | `GET /api/public/stats` | Catalogue totals |
+| `POST /api/public/contact` | Enquiry form (rate limited, validated) |
 
 ## Barcode system
 
@@ -235,6 +239,43 @@ Replies follow the customer's language (English or Swahili). The endpoint is rat
 
 If no key is configured (neither stored nor in the environment), the staff console shows a
 configuration notice and both chat endpoints return HTTP 503 instead of failing silently.
+
+## Online orders
+
+Customers sign in to the portal, add items to the cart from the storefront and check out at
+`/checkout` with pickup or delivery. Orders move through
+`PENDING → CONFIRMED → PREPARING → READY → COMPLETED`, or `CANCELLED` from any open state.
+
+| Transition | Effect |
+|------------|--------|
+| `COMPLETED` | Deducts stock once and writes a `SALE` row to the stock ledger |
+| `CANCELLED` | No stock movement; an already-completed order cannot be cancelled |
+
+Stock is validated at checkout and again on completion. If a line is short at completion the
+order still completes for what is available and the response reports `shortages`, so the
+counter is never driven negative.
+
+### Customer portal registrations
+
+Self-registration creates the account with `isApproved = false`, and the customer is told to
+wait for approval. `POST /customer-auth/login` returns **403 "Your account is still awaiting
+staff approval"** until a staff member approves it in **Customers → Pending approvals**.
+Approval requires a password to be set on the account.
+
+## Shelf management
+
+`Product.storageLocation` is treated as a first-class shelf code (e.g. `A1`, `B-02`,
+`SHELF A1`) rather than free text.
+
+| Surface | Behaviour |
+|---------|-----------|
+| `GET /api/products/shelves` | One entry per shelf: product count, units, low/out counts and contents |
+| `GET /api/products?shelf=A1` | Exact shelf match (case-insensitive) |
+| `GET /api/products?shelfSearch=B` | Partial match, for the shelf finder |
+| `GET /api/products?unassigned=true` | Products with no shelf recorded |
+| Products page | Shelf filter panel with counts; the Shelf column opens a shelf directly |
+
+Receiving a purchase can set the shelf on the line item, so stock lands in the right place.
 
 ## Default Login
 

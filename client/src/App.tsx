@@ -23,6 +23,8 @@ import ReportsPage from '@/pages/ReportsPage';
 import SettingsPage from '@/pages/SettingsPage';
 import RolesPage from '@/pages/RolesPage';
 import AiAssistantPage from '@/pages/AiAssistantPage';
+import OrdersPage from '@/pages/OrdersPage';
+import MessagesPage from '@/pages/MessagesPage';
 
 // Public storefront is lazy-loaded so three.js stays out of the staff bundle.
 const SiteLayout = lazy(() => import('@/site/SiteLayout'));
@@ -33,6 +35,7 @@ const AboutPage = lazy(() => import('@/site/pages/AboutPage'));
 const ContactPage = lazy(() => import('@/site/pages/ContactPage'));
 const BarcodeLookupPage = lazy(() => import('@/site/pages/BarcodeLookupPage'));
 const AiShopPage = lazy(() => import('@/site/pages/AiShopPage'));
+const CheckoutPage = lazy(() => import('@/site/pages/CheckoutPage'));
 const CustomerPortalPage = lazy(() => import('@/pages/CustomerPortalPage'));
 const CustomerLoginPage = lazy(() => import('@/pages/CustomerLoginPage'));
 const CustomerResetPasswordPage = lazy(() => import('@/pages/CustomerResetPasswordPage'));
@@ -66,6 +69,7 @@ export default function App() {
               <Route path="scan" element={<BarcodeLookupPage />} />
               <Route path="scan/:code" element={<BarcodeLookupPage />} />
               <Route path="assistant" element={<AiShopPage />} />
+              <Route path="checkout" element={<CheckoutPage />} />
               <Route path="about" element={<AboutPage />} />
               <Route path="contact" element={<ContactPage />} />
             </Route>
@@ -114,6 +118,14 @@ export default function App() {
               <Route
                 path="sales/history"
                 element={<RequirePermission permission="sales.read"><OrderHistoryPage /></RequirePermission>}
+              />
+              <Route
+                path="orders"
+                element={<RequirePermission permission="sales.read"><OrdersPage /></RequirePermission>}
+              />
+              <Route
+                path="messages"
+                element={<RequirePermission permission="customers.read"><MessagesPage /></RequirePermission>}
               />
               <Route
                 path="invoices"

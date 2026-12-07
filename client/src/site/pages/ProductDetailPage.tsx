@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -8,12 +9,18 @@ import {
   Package,
   Tag,
   Warehouse,
+  ShoppingBag,
+  Minus,
+  Plus,
 } from '@phosphor-icons/react';
 import ProductCard, { ProductVisual } from '@/site/components/ProductCard';
 import { formatPrice, getProduct, getProducts, STOCK_LABEL, STOCK_STYLES } from '@/site/lib/store';
+import { useCartStore } from '@/site/lib/cart';
 
 export default function ProductDetailPage() {
   const { id = '' } = useParams();
+  const [quantity, setQuantity] = useState(1);
+  const addToCart = useCartStore((state) => state.add);
 
   const productQuery = useQuery({
     queryKey: ['public-product', id],
@@ -174,10 +181,57 @@ export default function ProductDetailPage() {
               </p>
             </div>
 
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1 rounded-xl border border-white/12 bg-white/5">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+                  className="flex h-11 w-10 items-center justify-center text-white/50 transition-colors hover:text-white"
+                  aria-label="Decrease quantity"
+                >
+                  <Minus size={14} weight="bold" />
+                </button>
+                <span className="min-w-9 text-center text-sm font-bold text-white">{quantity}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuantity((value) =>
+                      Math.min(value + 1, Math.max(product.quantityAvailable, 1))
+                    )
+                  }
+                  disabled={quantity >= product.quantityAvailable}
+                  className="flex h-11 w-10 items-center justify-center text-white/50 transition-colors hover:text-white disabled:opacity-30"
+                  aria-label="Increase quantity"
+                >
+                  <Plus size={14} weight="bold" />
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={!product.inStock}
+                onClick={() => {
+                  addToCart(
+                    {
+                      productId: product.id,
+                      name: product.name,
+                      sku: product.sku,
+                      unit: product.unit,
+                      price: product.price,
+                      currency: product.currency,
+                      imageUrl: product.imageUrl ?? null,
+                      maxQuantity: Math.max(product.quantityAvailable, 1),
+                    },
+                    quantity
+                  );
+                }}
+                className="btn-brand inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ShoppingBag size={16} weight="bold" />
+                {product.inStock ? 'Add to cart' : 'Out of stock'}
+              </button>
               <Link
                 to={quoteHref}
-                className="btn-brand inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white"
+                className="btn-ghost-site inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white/85"
               >
                 Request a quote <ArrowRight size={16} weight="bold" />
               </Link>

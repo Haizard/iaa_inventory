@@ -16,6 +16,8 @@ import userRoutes from './routes/user.routes';
 import roleRoutes from './routes/roles.routes';
 import invoiceRoutes from './routes/invoice.routes';
 import customerRoutes from './routes/customer.routes';
+import orderRoutes from './routes/order.routes';
+import contactRoutes from './routes/contact.routes';
 import reportRoutes from './routes/report.routes';
 import publicRoutes from './routes/public.routes';
 import customerAuthRoutes from './routes/customer-auth.routes';
@@ -62,6 +64,8 @@ app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/customers', customerRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/contact', contactRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/reminders', reminderRoutes);
 

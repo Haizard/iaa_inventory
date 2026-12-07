@@ -3,10 +3,13 @@ import bcrypt from 'bcryptjs';
 import { body, validationResult } from 'express-validator';
 import prisma from '../lib/prisma';
 import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
+import { sendMail } from '../lib/mailer';
 
 const router = Router();
 router.use(authenticate);
 router.use(requireModule('customers'));
+
+const appUrl = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 
 const CUSTOMER_SELECT = {
   id: true,
@@ -50,6 +53,72 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
     });
     res.json(customers.map(sanitizeCustomer));
   } catch {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// GET /api/customers/pending — self-registered accounts waiting for approval.
+// Declared before /:id so "pending" is not read as an id.
+router.get('/pending', async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const pending = await prisma.customer.findMany({
+      where: { isApproved: false, passwordHash: { not: null } },
+      select: { ...CUSTOMER_SELECT, passwordHash: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json(pending.map(sanitizeCustomer));
+  } catch {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// PATCH /api/customers/:id/approval — let a self-registered account sign in
+router.patch('/:id/approval', async (req: AuthRequest, res: Response): Promise<void> => {
+  const approved = Boolean(req.body?.approved);
+
+  try {
+    const existing = await prisma.customer.findUnique({
+      where: { id: String(req.params.id) },
+      select: { id: true, name: true, email: true, passwordHash: true },
+    });
+
+    if (!existing) {
+      res.status(404).json({ message: 'Customer not found' });
+      return;
+    }
+    if (approved && !existing.passwordHash) {
+      res.status(400).json({
+        message: 'This customer has no portal login. Set a password first, then approve.',
+      });
+      return;
+    }
+
+    const customer = await prisma.customer.update({
+      where: { id: existing.id },
+      data: { isApproved: approved },
+      select: { ...CUSTOMER_SELECT, passwordHash: true },
+    });
+
+    // Best effort: approval should not fail because mail is not configured.
+    if (approved && existing.email) {
+      void sendMail({
+        to: existing.email,
+        subject: 'Your Midrock account is ready',
+        text: `Hello ${existing.name}, your Midrock customer account has been approved. You can now sign in at ${appUrl()}/portal/login.`,
+        html: `
+          <p>Hello ${existing.name},</p>
+          <p>Your Midrock customer account has been approved.</p>
+          <p><a href="${appUrl()}/portal/login">Sign in to your portal</a></p>
+        `,
+      }).catch((error) => console.error('[customers] approval mail failed:', error));
+    }
+
+    res.json(sanitizeCustomer(customer));
+  } catch (err: any) {
+    if (err?.code === 'P2025') {
+      res.status(404).json({ message: 'Customer not found' });
+      return;
+    }
     res.status(500).json({ message: 'Server error' });
   }
 });

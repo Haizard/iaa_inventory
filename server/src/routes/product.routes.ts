@@ -24,6 +24,22 @@ const optionalNumber = (value: unknown) =>
 const optionalDate = (value: unknown) =>
   typeof value === 'string' && value ? new Date(value) : null;
 
+/**
+ * Shelves are typed by hand, so the same rack could otherwise be stored as
+ * "a-01", "A-01 " and "A - 01" and split into three. Codes are stored
+ * upper-cased with single separators, which keeps grouping and filtering
+ * reliable once a godown has hundreds of them.
+ */
+const normalizeShelf = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const cleaned = value
+    .trim()
+    .toUpperCase()
+    .replace(/\s*-\s*/g, '-')
+    .replace(/\s+/g, ' ');
+  return cleaned.length ? cleaned : null;
+};
+
 const productDataFromBody = (bodyData: any, barcode: string | null) => ({
   name: String(bodyData.name ?? '').trim(),
   shortDescription: optionalText(bodyData.shortDescription) as string | null,
@@ -48,7 +64,7 @@ const productDataFromBody = (bodyData: any, barcode: string | null) => ({
   sellingUnit: optionalText(bodyData.sellingUnit) as string | null,
   unitConversion: optionalText(bodyData.unitConversion) as string | null,
   warehouse: optionalText(bodyData.warehouse) as string | null,
-  storageLocation: optionalText(bodyData.storageLocation) as string | null,
+  storageLocation: normalizeShelf(bodyData.storageLocation),
   expiryDate: optionalDate(bodyData.expiryDate) as Date | null,
   batchNumber: optionalText(bodyData.batchNumber) as string | null,
   status: bodyData.status || 'ACTIVE',
@@ -75,20 +91,33 @@ const productDataFromBody = (bodyData: any, barcode: string | null) => ({
 // `{ items, total, page, pageSize, totalPages }` for the paged admin table.
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { search, categoryId, lowStock } = req.query;
+    const { search, categoryId, lowStock, shelf, shelfSearch, unassigned } = req.query;
 
-    const where: any = {
-      ...(search
-        ? {
-            OR: [
-              { name: { contains: String(search), mode: 'insensitive' as const } },
-              { sku: { contains: String(search), mode: 'insensitive' as const } },
-              { barcode: { contains: String(search), mode: 'insensitive' as const } },
-            ],
-          }
-        : {}),
-      ...(categoryId ? { categoryId: String(categoryId) } : {}),
-    };
+    // Built as an AND list so a text search and a shelf filter can be combined
+    // (two object spreads of `OR` would silently overwrite each other).
+    const conditions: any[] = [];
+
+    if (search) {
+      conditions.push({
+        OR: [
+          { name: { contains: String(search), mode: 'insensitive' as const } },
+          { sku: { contains: String(search), mode: 'insensitive' as const } },
+          { barcode: { contains: String(search), mode: 'insensitive' as const } },
+        ],
+      });
+    }
+    if (categoryId) conditions.push({ categoryId: String(categoryId) });
+    // Exact shelf match drives the "open this shelf" view.
+    if (shelf) conditions.push({ storageLocation: { equals: String(shelf), mode: 'insensitive' as const } });
+    // Partial match powers the shelf search box.
+    if (shelfSearch) {
+      conditions.push({ storageLocation: { contains: String(shelfSearch), mode: 'insensitive' as const } });
+    }
+    if (unassigned === 'true') {
+      conditions.push({ OR: [{ storageLocation: null }, { storageLocation: '' }] });
+    }
+
+    const where: any = conditions.length ? { AND: conditions } : {};
 
     const include = {
       category: { select: { id: true, name: true } },
@@ -140,6 +169,138 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
       page,
       pageSize,
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    });
+  } catch {
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// GET /api/products/shelves — the shelf map: what is stored where
+// Returns one entry per shelf code with its contents, so staff can answer
+// "what is on B-02?" without opening products one at a time.
+router.get('/shelves', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const products = await prisma.product.findMany({
+      where: { trackInventory: true },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        barcode: true,
+        quantity: true,
+        minStock: true,
+        unit: true,
+        price: true,
+        status: true,
+        storageLocation: true,
+        warehouse: true,
+        category: { select: { id: true, name: true } },
+      },
+      orderBy: [{ storageLocation: 'asc' }, { name: 'asc' }],
+    });
+
+    type ShelfProduct = {
+      id: string;
+      name: string;
+      sku: string;
+      barcode: string | null;
+      quantity: number;
+      minStock: number;
+      unit: string;
+      price: number;
+      category: { id: string; name: string } | null;
+      status: string;
+      stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock';
+    };
+
+    type Shelf = {
+      location: string;
+      warehouse: string | null;
+      productCount: number;
+      totalUnits: number;
+      stockValue: number;
+      lowStockCount: number;
+      outOfStockCount: number;
+      products: ShelfProduct[];
+    };
+
+    const detail = (product: (typeof products)[number]): ShelfProduct => ({
+      id: product.id,
+      name: product.name,
+      sku: product.sku,
+      barcode: product.barcode,
+      quantity: product.quantity,
+      minStock: product.minStock,
+      unit: product.unit,
+      price: Number(product.price),
+      category: product.category,
+      status: product.status,
+      stockStatus:
+        product.quantity <= 0 ? 'out_of_stock' : product.quantity <= product.minStock ? 'low_stock' : 'in_stock',
+    });
+
+    const shelves = new Map<string, Shelf>();
+    const unassigned: ShelfProduct[] = [];
+
+    for (const product of products) {
+      const location = product.storageLocation?.trim();
+      if (!location) {
+        unassigned.push(detail(product));
+        continue;
+      }
+
+      const key = location.toUpperCase();
+      let shelf = shelves.get(key);
+      if (!shelf) {
+        shelf = {
+          location: key,
+          warehouse: product.warehouse,
+          productCount: 0,
+          totalUnits: 0,
+          stockValue: 0,
+          lowStockCount: 0,
+          outOfStockCount: 0,
+          products: [],
+        };
+        shelves.set(key, shelf);
+      }
+
+      shelf.productCount += 1;
+      shelf.totalUnits += product.quantity;
+      shelf.stockValue += Number(product.price) * product.quantity;
+      if (product.quantity <= 0) shelf.outOfStockCount += 1;
+      else if (product.quantity <= product.minStock) shelf.lowStockCount += 1;
+      // A shelf can legitimately hold hundreds of lines; the first 100 keep the
+      // payload sane while the products endpoint can page the rest.
+      if (shelf.products.length < 100) shelf.products.push(detail(product));
+    }
+
+    let list = [...shelves.values()].sort((a, b) =>
+      a.location.localeCompare(b.location, undefined, { numeric: true, sensitivity: 'base' })
+    );
+
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toUpperCase() : '';
+    if (search) {
+      list = list.filter(
+        (shelf) =>
+          shelf.location.includes(search) ||
+          shelf.products.some(
+            (product) =>
+              product.name.toUpperCase().includes(search) || product.sku.toUpperCase().includes(search)
+          )
+      );
+    }
+
+    res.json({
+      shelves: list,
+      unassigned: {
+        productCount: unassigned.length,
+        totalUnits: unassigned.reduce((sum, product) => sum + product.quantity, 0),
+        products: unassigned.slice(0, 100),
+      },
+      totalShelves: list.length,
+      totalUnits: list.reduce((sum, shelf) => sum + shelf.totalUnits, 0),
+      totalValue: list.reduce((sum, shelf) => sum + shelf.stockValue, 0),
     });
   } catch {
     res.status(500).json({ message: 'Server error' });

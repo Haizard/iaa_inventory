@@ -1,8 +1,22 @@
 import { Router, Request, Response } from 'express';
+import { body, validationResult } from 'express-validator';
 import prisma from '../lib/prisma';
 import { normalizeBarcode } from '../lib/barcode';
+import { rateLimit } from '../middleware/rate-limit';
+import { mailConfigured, sendMail } from '../lib/mailer';
 
 const router = Router();
+
+/**
+ * Contact form. The old page only built a `mailto:` link, which does nothing
+ * when the visitor has no mail client — messages are now stored so they always
+ * reach the admin console.
+ */
+const contactLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  max: 5,
+  message: 'You have already sent us a few messages. Please call +255 712 000 000 and we will help you directly.',
+});
 
 /**
  * Public storefront API — no authentication.
@@ -244,5 +258,78 @@ router.get('/stats', async (_req: Request, res: Response): Promise<void> => {
     suppliers: suppliersResult.status === 'fulfilled' ? suppliersResult.value : 0,
   });
 });
+
+// POST /api/public/contact — store an enquiry and email the team when configured
+router.post(
+  '/contact',
+  contactLimiter,
+  [
+    body('name').trim().isLength({ min: 2, max: 120 }).withMessage('Tell us your name'),
+    body('email').isEmail().normalizeEmail().withMessage('Enter a valid email address'),
+    body('message')
+      .trim()
+      .isLength({ min: 10, max: 4000 })
+      .withMessage('Please write at least 10 characters so we can help'),
+  ],
+  async (req: Request, res: Response): Promise<void> => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      res.status(400).json({ message: errors.array()[0]?.msg ?? 'Please check the form' });
+      return;
+    }
+
+    const clean = (value: unknown): string | null => {
+      if (typeof value !== 'string') return null;
+      const trimmed = value.trim();
+      return trimmed.length ? trimmed : null;
+    };
+
+    try {
+      const message = await prisma.contactMessage.create({
+        data: {
+          name: String(req.body.name).trim(),
+          email: String(req.body.email).toLowerCase(),
+          phone: clean(req.body.phone),
+          subject: clean(req.body.subject),
+          message: String(req.body.message).trim(),
+        },
+      });
+
+      // Delivery is best-effort: the message is already safe in the database,
+      // so a mail outage must not fail the visitor's submission.
+      const inbox = process.env.CONTACT_INBOX || process.env.MAIL_FROM;
+      if (mailConfigured() && inbox) {
+        void sendMail({
+          to: inbox,
+          subject: `Website enquiry — ${message.subject ?? message.name}`,
+          text: [
+            `From: ${message.name} <${message.email}>`,
+            message.phone ? `Phone: ${message.phone}` : '',
+            message.subject ? `Subject: ${message.subject}` : '',
+            '',
+            message.message,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          html: `
+            <h2>New website enquiry</h2>
+            <p><strong>${message.name}</strong> &lt;${message.email}&gt;</p>
+            ${message.phone ? `<p>Phone: ${message.phone}</p>` : ''}
+            ${message.subject ? `<p>Subject: ${message.subject}</p>` : ''}
+            <hr/>
+            <p style="white-space:pre-wrap">${message.message.replace(/</g, '&lt;')}</p>
+          `,
+        }).catch((error) => console.error('[public/contact] mail failed:', error));
+      }
+
+      res.status(201).json({
+        message: 'Thank you — your message has reached our team. We usually reply within one business day.',
+      });
+    } catch (error) {
+      console.error('[public/contact] failed:', error);
+      res.status(500).json({ message: 'Could not send your message right now. Please call us instead.' });
+    }
+  }
+);
 
 export default router;

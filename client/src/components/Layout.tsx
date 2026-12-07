@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   House, Package, Tag, Medal, Building, ShoppingCart,
   TrendUp, SignOut, List, X, Users, UserGear, ChartBar, Gear, ShieldCheck, Receipt, Sparkle,
+  ShoppingBag, EnvelopeSimple,
 } from '@phosphor-icons/react';
 import midrockLogo from '@/assets/midrock-logo.jpg';
 import { useEffect, useState } from 'react';
@@ -56,6 +57,9 @@ export default function Layout() {
     ...(perms.canViewSales
       ? [{ to: '/admin/sales', label: 'POS / Sales', icon: TrendUp, end: false }]
       : []),
+    ...(perms.canViewSales
+      ? [{ to: '/admin/orders', label: 'Orders', icon: ShoppingBag, end: false }]
+      : []),
     ...(perms.canViewInvoices
       ? [{ to: '/admin/invoices', label: 'Invoices', icon: Receipt, end: false }]
       : []),
@@ -64,6 +68,9 @@ export default function Layout() {
       : []),
     ...(perms.canViewCustomers
       ? [{ to: '/admin/customers', label: 'Customers', icon: Users, end: false }]
+      : []),
+    ...(perms.canViewCustomers
+      ? [{ to: '/admin/messages', label: 'Messages', icon: EnvelopeSimple, end: false }]
       : []),
     ...(perms.canViewReports
       ? [{ to: '/admin/reports', label: 'Reports', icon: ChartBar, end: false }]
