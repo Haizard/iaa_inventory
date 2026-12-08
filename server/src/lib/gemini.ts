@@ -1,4 +1,5 @@
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+import { DEFAULT_GEMINI_MODEL, geminiFallbackModels, normalizeGeminiModel } from './gemini-models';
+
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const REQUEST_TIMEOUT_MS = 25_000;
 
@@ -18,11 +19,14 @@ export interface GeminiOptions {
 /** Error carrying the upstream HTTP status so routes can answer appropriately. */
 export class GeminiError extends Error {
   readonly status: number;
+  /** Original Google error text, kept for diagnostics and fallback decisions. */
+  readonly upstream: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, upstream = '') {
     super(message);
     this.name = 'GeminiError';
     this.status = status;
+    this.upstream = upstream;
   }
 }
 
@@ -72,7 +76,7 @@ const callGemini = async (
 
   if (!response.ok) {
     const upstream = payload?.error?.message || `Gemini request failed with HTTP ${response.status}`;
-    throw new GeminiError(friendlyMessage(response.status, upstream), response.status);
+    throw new GeminiError(friendlyMessage(response.status, upstream), response.status, upstream);
   }
 
   return payload;
@@ -100,7 +104,7 @@ export async function generateGeminiText(
     throw new GeminiError('Gemini is not configured yet. Add an API key in Settings.', 503);
   }
 
-  const model = options.model?.trim() || DEFAULT_MODEL;
+  const model = options.model?.trim() || DEFAULT_GEMINI_MODEL;
 
   const payload = await callGemini(apiKey, model, {
     system_instruction: { parts: [{ text: systemInstruction }] },
@@ -129,11 +133,52 @@ export async function testGeminiKey(apiKey: string, model?: string): Promise<{ o
     throw new GeminiError('Enter an API key first.', 400);
   }
 
-  const resolvedModel = model?.trim() || DEFAULT_MODEL;
+  const resolvedModel = model?.trim() || DEFAULT_GEMINI_MODEL;
   await callGemini(key, resolvedModel, {
     contents: [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }],
     generationConfig: { temperature: 0, maxOutputTokens: 32 },
   });
 
   return { ok: true, model: resolvedModel };
+}
+
+/** Google rejects a model (rather than the key) with these responses. */
+const isModelAvailabilityError = (error: unknown): boolean => {
+  if (!(error instanceof GeminiError)) return false;
+  const raw = error.upstream.toLowerCase();
+  if (raw.includes('api key') || raw.includes('api_key') || raw.includes('permission denied')) {
+    return false;
+  }
+  if (error.status === 403 || error.status === 404) return true;
+  if (error.status === 400) {
+    return raw.includes('model') &&
+      (raw.includes('not found') || raw.includes('not supported') ||
+        raw.includes('not available') || raw.includes('permission'));
+  }
+  return false;
+};
+
+/**
+ * Proves a key works against the preferred model, then falls back through the
+ * curated free-tier models. This repairs settings saved before Google retired
+ * Gemini 2.x instead of leaving the assistants stuck on an unsupported model.
+ */
+export async function findWorkingGeminiModel(
+  apiKey: string,
+  preferred?: string
+): Promise<{ ok: true; model: string; fallbackFrom: string | null }> {
+  const requested = normalizeGeminiModel(preferred);
+  let lastModelError: GeminiError | null = null;
+
+  for (const model of geminiFallbackModels(preferred)) {
+    try {
+      await testGeminiKey(apiKey, model);
+      return { ok: true, model, fallbackFrom: model === requested ? null : requested };
+    } catch (error) {
+      if (!isModelAvailabilityError(error)) throw error;
+      lastModelError = error as GeminiError;
+    }
+  }
+
+  throw lastModelError ?? new GeminiError('No free Gemini model is available for this key.', 404);
 }

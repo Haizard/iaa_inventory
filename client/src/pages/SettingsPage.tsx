@@ -76,9 +76,14 @@ export default function SettingsPage() {
           apiKey: keyInput.trim() || undefined,
           model: model || undefined,
         })
-        .then((response) => response.data as { ok: boolean; model: string }),
+        .then((response) => response.data as { ok: boolean; model: string; fallbackFrom: string | null }),
     onSuccess: (data) => {
-      toast({ title: 'Connection successful', description: `${data.model} responded correctly.` });
+      toast({
+        title: 'Connection successful',
+        description: data.fallbackFrom
+          ? `${data.fallbackFrom} is no longer supported by this key. ${data.model} worked instead — save to use it.`
+          : `${data.model} responded correctly.`,
+      });
     },
     onError: (error: any) => {
       toast({
@@ -214,6 +219,10 @@ export default function SettingsPage() {
                     </option>
                   ))}
                 </select>
+                <p className="mt-1.5 text-[11px] text-white/35">
+                  Only models with a Google AI free tier are listed. If an older saved model was
+                  retired, the first supported free model is selected automatically.
+                </p>
               </div>
 
               {/* Status details */}

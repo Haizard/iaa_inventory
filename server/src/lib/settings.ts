@@ -1,5 +1,6 @@
 import prisma from './prisma';
 import { decryptSecret, encryptSecret, maskSecret } from './secret-box';
+import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS, normalizeGeminiModel } from './gemini-models';
 
 /**
  * Runtime configuration that an administrator can change from the UI.
@@ -13,14 +14,7 @@ import { decryptSecret, encryptSecret, maskSecret } from './secret-box';
 
 const AI_SETTING_KEY = 'ai.gemini';
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-
-/** Models offered in the settings UI. Any valid Gemini model id is accepted. */
-export const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash — fast and cheap (recommended)' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro — deeper reasoning, slower' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash — legacy fallback' },
-];
+export { DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from './gemini-models';
 
 export type AiKeySource = 'database' | 'environment' | 'none';
 
@@ -79,17 +73,18 @@ const readStored = async (): Promise<StoredRow | null> => {
 };
 
 const envKey = (): string => (process.env.GEMINI_API_KEY || '').trim();
-const envModel = (): string => (process.env.GEMINI_MODEL || '').trim() || DEFAULT_GEMINI_MODEL;
+const envModel = (): string => normalizeGeminiModel(process.env.GEMINI_MODEL);
 
 /** Effective AI configuration: database value wins, environment is the fallback. */
 export async function resolveAiConfig(): Promise<AiConfig> {
   const stored = await readStored();
   const databaseKey = stored?.settings.apiKey?.trim() || '';
   const fallbackKey = envKey();
+  const storedModel = (stored?.settings.model || '').trim();
 
   return {
     apiKey: databaseKey || fallbackKey,
-    model: (stored?.settings.model || '').trim() || envModel(),
+    model: storedModel ? normalizeGeminiModel(storedModel) : envModel(),
     source: databaseKey ? 'database' : fallbackKey ? 'environment' : 'none',
   };
 }
@@ -123,7 +118,7 @@ export async function saveAiSettings(
     ? input.apiKey.trim()
     : existing?.settings.apiKey;
   const nextModel = typeof input.model === 'string' && input.model.trim()
-    ? input.model.trim()
+    ? normalizeGeminiModel(input.model)
     : existing?.settings.model;
 
   const value = JSON.stringify({

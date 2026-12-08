@@ -181,11 +181,19 @@ stored, so a typo is rejected instead of silently breaking every assistant. It i
 encrypted with AES-256-GCM (using `SETTINGS_ENCRYPTION_KEY`, falling back to `JWT_SECRET`)
 and only ever returned to the browser as a masked hint such as `••••••••4f2a`.
 
+The dropdown contains only text models with a Google AI **free tier** (checked against the
+[model pricing pages](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite)):
+`gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` and
+`gemini-3.1-flash-lite`. Gemini 4 Carbon/Neon are paid-only, and Gemini 2.x models are
+deprecated or shut down, so they are no longer offered. If a previous version saved one of
+those retired IDs, saving in Settings automatically switches to the first free model that
+actually responds to this key.
+
 The environment remains a valid alternative, and is used whenever no key is stored:
 
 ```bash
 GEMINI_API_KEY="<your Google AI Studio key>"
-GEMINI_MODEL="gemini-2.5-flash"   # optional, this is the default
+GEMINI_MODEL="gemini-3.5-flash-lite"   # optional, this is the free-tier default
 ```
 
 A key saved in Settings takes precedence over the environment. **Remove stored key**

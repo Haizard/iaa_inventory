@@ -6,7 +6,7 @@ import {
   resolveAiConfig,
   saveAiSettings,
 } from '../lib/settings';
-import { testGeminiKey, GeminiError } from '../lib/gemini';
+import { findWorkingGeminiModel, GeminiError } from '../lib/gemini';
 
 const router = Router();
 
@@ -54,8 +54,8 @@ router.post('/ai/test', async (req: AuthRequest, res: Response): Promise<void> =
   }
 
   try {
-    const result = await testGeminiKey(keyToTest, model || current.model);
-    res.json({ ok: true, model: result.model });
+    const result = await findWorkingGeminiModel(keyToTest, model || current.model);
+    res.json({ ok: true, model: result.model, fallbackFrom: result.fallbackFrom });
   } catch (error) {
     console.error('[settings/ai/test]', messageFrom(error));
     const status = error instanceof GeminiError && error.status === 429 ? 429 : 400;
@@ -86,20 +86,20 @@ router.put('/ai', async (req: AuthRequest, res: Response): Promise<void> => {
 
   const current = await resolveAiConfig();
 
-  // A new key is proven against Gemini before it is stored, so a typo cannot
-  // silently break every assistant in the app.
-  if (apiKey?.trim()) {
-    try {
-      await testGeminiKey(apiKey.trim(), model?.trim() || current.model);
-    } catch (error) {
-      console.error('[settings/ai] key rejected:', messageFrom(error));
-      res.status(400).json({ message: messageFrom(error) });
-      return;
-    }
+  // Prove the key before storing it. If a model saved by an older version was
+  // retired by Google, keep the key and pick the first free model that works.
+  let resolvedModel = model?.trim() || current.model;
+  try {
+    const result = await findWorkingGeminiModel(apiKey?.trim() || current.apiKey, resolvedModel);
+    resolvedModel = result.model;
+  } catch (error) {
+    console.error('[settings/ai] key rejected:', messageFrom(error));
+    res.status(400).json({ message: messageFrom(error) });
+    return;
   }
 
   try {
-    await saveAiSettings({ apiKey, model }, req.user!.email);
+    await saveAiSettings({ apiKey, model: resolvedModel }, req.user!.email);
     res.json(await describeAiSettings());
   } catch (error) {
     console.error('[settings/ai]', messageFrom(error));
