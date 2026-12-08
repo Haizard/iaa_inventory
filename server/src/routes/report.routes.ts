@@ -1,6 +1,12 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
 import { authenticate, requirePermission, AuthRequest } from '../middleware/auth.middleware';
+import {
+  getIntelligenceReport,
+  resolvePeriod,
+  type PeriodPreset,
+  type ResolvedPeriod,
+} from '../lib/report-engine';
 
 const router = Router();
 router.use(authenticate);
@@ -161,6 +167,42 @@ router.get('/stock', async (_req: AuthRequest, res: Response): Promise<void> => 
     });
   } catch {
     res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// GET /api/reports/intelligence?period=today|yesterday|week|month|quarter|year|custom&from=&to=
+//
+// Business-closing intelligence: revenue, cost of goods, profit, purchases,
+// cash movement, losses, focus list and a plain-language verdict, always
+// compared against the same-length window immediately before it.
+router.get('/intelligence', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const requested = String(req.query.period ?? 'today').toLowerCase();
+    const presets: PeriodPreset[] = ['today', 'yesterday', 'week', 'month', 'quarter', 'year', 'custom'];
+    const preset = (presets as string[]).includes(requested) ? (requested as PeriodPreset) : 'today';
+
+    let period: ResolvedPeriod;
+    try {
+      period = resolvePeriod(preset, {
+        from: req.query.from ? String(req.query.from) : null,
+        to: req.query.to ? String(req.query.to) : null,
+      });
+    } catch (error) {
+      // A bad custom range is a client mistake, not a server failure.
+      res.status(400).json({ message: error instanceof Error ? error.message : 'Invalid period' });
+      return;
+    }
+
+    // The shop trades in one currency; read it off the catalogue rather than
+    // hard-coding it, and fall back to the seed default.
+    const sample = await prisma.product.findFirst({ select: { currency: true } });
+    const currency = sample?.currency || 'TZS';
+
+    const report = await getIntelligenceReport(period, prisma, { currency });
+    res.json(report);
+  } catch (error) {
+    console.error('Intelligence report failed:', error);
+    res.status(500).json({ message: 'Could not build the report' });
   }
 });
 

@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import { buildReceiptHtml, type ReceiptSale } from '@/components/SaleReceipt';
+import type { FocusItem, IntelligenceReport } from './report-types';
 
 // ─── colour palette ───────────────────────────────────────────────────────────
 const C = {
@@ -807,4 +808,295 @@ export async function printInvoicePDF(invoice: InvoiceDocument) {
   const url = String(doc.output('bloburl'));
   window.open(url, '_blank');
   return url;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUSINESS CLOSING / INTELLIGENCE REPORT (light paper, made for printing)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A4 business closing. Printed on white paper rather than the app's dark theme,
+ * because this document is meant to be signed, filed and read away from a screen.
+ */
+export async function generateIntelligencePDF(report: IntelligenceReport): Promise<void> {
+  const doc = await buildClosingDoc(report);
+  const slug = report.period.shortLabel.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  doc.save(`business-closing-${slug}.pdf`);
+}
+
+/** Open the closing report in a new tab, ready for the printer. */
+export async function printIntelligence(report: IntelligenceReport): Promise<void> {
+  const doc = await buildClosingDoc(report);
+  window.open(String(doc.output('bloburl')), '_blank');
+}
+
+const PAPER = {
+  ink: [23, 32, 51] as [number, number, number],
+  soft: [104, 116, 139] as [number, number, number],
+  line: [222, 228, 238] as [number, number, number],
+  wash: [244, 247, 252] as [number, number, number],
+  brand: [37, 99, 235] as [number, number, number],
+  good: [5, 150, 105] as [number, number, number],
+  warn: [217, 119, 6] as [number, number, number],
+  bad: [220, 38, 38] as [number, number, number],
+};
+
+const severityColor = (severity: FocusItem['severity']) =>
+  severity === 'critical' ? PAPER.bad : severity === 'warning' ? PAPER.warn : severity === 'opportunity' ? PAPER.brand : PAPER.good;
+
+const severityWord = (severity: FocusItem['severity']) =>
+  severity === 'critical' ? 'ACT NOW' : severity === 'warning' ? 'WATCH' : severity === 'opportunity' ? 'OPPORTUNITY' : 'GOOD';
+
+async function buildClosingDoc(report: IntelligenceReport): Promise<jsPDF> {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const M = 16;
+  const logo = await getLogoDataUrl();
+  const cur = report.currency;
+  const cash = (v: number) => `${v < 0 ? '-' : ''}${cur} ${Math.abs(Math.round(v)).toLocaleString('en-US')}`;
+
+  let y = 0;
+
+  const paintPage = () => {
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, W, H, 'F');
+  };
+
+  const footer = () => {
+    doc.setDrawColor(...PAPER.line);
+    doc.setLineWidth(0.3);
+    doc.line(M, H - 14, W - M, H - 14);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...PAPER.soft);
+    doc.text(`Midrock Hardware — business closing, generated ${new Date(report.generatedAt).toLocaleString()}`, M, H - 8);
+    doc.text(`Page ${doc.getCurrentPageInfo().pageNumber}`, W - M, H - 8, { align: 'right' });
+  };
+
+  const newPage = (heading?: string) => {
+    footer();
+    doc.addPage();
+    paintPage();
+    y = M;
+    if (heading) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(...PAPER.ink);
+      doc.text(heading, M, y + 4);
+      y += 10;
+    }
+  };
+
+  const room = (needed: number) => {
+    if (y + needed > H - 20) newPage();
+  };
+
+  const sectionTitle = (title: string) => {
+    room(14);
+    doc.setFillColor(...PAPER.brand);
+    doc.rect(M, y, 2.2, 5, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...PAPER.ink);
+    doc.text(title, M + 5, y + 4);
+    y += 9;
+  };
+
+  // ── header band ──
+  paintPage();
+  doc.setFillColor(...PAPER.ink);
+  doc.rect(0, 0, W, 34, 'F');
+  if (logo) {
+    try { doc.addImage(logo, 'JPEG', M, 8, 17, 17); } catch { /* logo is optional */ }
+  }
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('Midrock Hardware', logo ? M + 22 : M, 16);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(170, 182, 203);
+  doc.text('Inventory & Supply — Arusha, Tanzania', logo ? M + 22 : M, 22);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text(report.period.isDay ? 'Daily closing report' : 'Period closing report', W - M, 14, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(170, 182, 203);
+  doc.text(report.period.label, W - M, 20, { align: 'right' });
+  doc.text(`${report.period.days} day${report.period.days === 1 ? '' : 's'} · compared with ${report.comparison.label}`, W - M, 25, { align: 'right' });
+
+  y = 42;
+
+  // ── verdict callout ──
+  const verdictColor =
+    report.closing.status === 'profitable' ? PAPER.good : report.closing.status === 'break_even' ? PAPER.warn : PAPER.bad;
+  doc.setFillColor(...PAPER.wash);
+  doc.roundedRect(M, y, W - M * 2, 26, 2, 2, 'F');
+  doc.setFillColor(...verdictColor);
+  doc.rect(M, y, 2.2, 26, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...PAPER.ink);
+  const headline = doc.splitTextToSize(report.closing.headline, W - M * 2 - 14);
+  doc.text(headline, M + 7, y + 8);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...PAPER.soft);
+  const detail = doc.splitTextToSize(report.closing.detail, W - M * 2 - 14);
+  doc.text(detail.slice(0, 3), M + 7, y + 14);
+  y += 32;
+
+  // ── KPI table ──
+  sectionTitle('The numbers');
+  const kpiRows: [string, string, string][] = [
+    ['Revenue (sales)', cash(report.current.revenue), pctText(report.deltas.revenue.pct)],
+    ['Cost of goods sold', cash(report.current.costOfGoods), ''],
+    ['Gross profit', `${cash(report.current.grossProfit)}  (${report.current.grossMarginPct}%)`, pctText(report.deltas.grossProfit.pct)],
+    ['Stock purchases', cash(report.current.purchases), ''],
+    ['Cash movement (sales − purchases)', cash(report.current.netCashMovement), pctText(report.deltas.netCashMovement.pct)],
+    ['Sales / units sold', `${report.current.salesCount} sales · ${report.current.unitsSold} units`, pctText(report.deltas.unitsSold.pct)],
+    ['Average sale', cash(report.current.averageSale), pctText(report.deltas.averageSale.pct)],
+    ['Stock value on hand', `${cash(report.inventory.stockValue)} · ${report.inventory.unitsOnHand.toLocaleString()} units`, ''],
+    ['Stock losses (write-offs)', `${cash(report.losses.value)} · ${report.losses.quantity} units`, ''],
+    ['Outstanding from customers', `${cash(report.receivables.outstanding)} (${cash(report.receivables.overdue)} overdue)`, ''],
+  ];
+
+  doc.setFontSize(8);
+  for (let i = 0; i < kpiRows.length; i++) {
+    room(8);
+    if (i % 2 === 0) {
+      doc.setFillColor(...PAPER.wash);
+      doc.rect(M, y - 4.5, W - M * 2, 7, 'F');
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...PAPER.soft);
+    doc.text(kpiRows[i][0], M + 2, y);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...PAPER.ink);
+    doc.text(kpiRows[i][1], W - M - 22, y, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...PAPER.soft);
+    doc.text(kpiRows[i][2], W - M - 2, y, { align: 'right' });
+    y += 7;
+  }
+  y += 4;
+
+  // ── focus list ──
+  sectionTitle('What to focus on');
+  if (report.focus.length === 0) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PAPER.soft);
+    doc.text('Nothing requires attention in this period.', M + 2, y + 3);
+    y += 10;
+  } else {
+    for (const item of report.focus) {
+      const body = doc.splitTextToSize(item.detail, W - M * 2 - 34);
+      const blockH = 9 + body.length * 3.6;
+      room(blockH + 4);
+      doc.setFillColor(...severityColor(item.severity));
+      doc.roundedRect(M, y, 20, 5, 1, 1, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.8);
+      doc.setTextColor(255, 255, 255);
+      doc.text(severityWord(item.severity), M + 10, y + 3.4, { align: 'center' });
+
+      doc.setFontSize(9);
+      doc.setTextColor(...PAPER.ink);
+      const title = doc.splitTextToSize(item.title, W - M * 2 - 34);
+      doc.text(title, M + 23, y + 4);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(...PAPER.soft);
+      doc.text(body, M + 23, y + 8.5);
+
+      if (item.metric) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...PAPER.ink);
+        doc.text(item.metric, W - M, y + 4, { align: 'right' });
+      }
+      y += blockH + 2;
+    }
+  }
+  y += 2;
+
+  // ── product movement ──
+  if (report.products.top.length || report.products.deadStock.length) {
+    sectionTitle('Product movement');
+    const halfW = (W - M * 2 - 6) / 2;
+    const leftY = y;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...PAPER.ink);
+    doc.text('Best sellers', M, y);
+    doc.text('Not moving', M + halfW + 6, y);
+    y += 4;
+
+    const rows = Math.max(report.products.top.length, report.products.deadStock.length);
+    for (let i = 0; i < rows; i++) {
+      room(6);
+      const top = report.products.top[i];
+      const dead = report.products.deadStock[i];
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      if (top) {
+        doc.setTextColor(...PAPER.ink);
+        doc.text(doc.splitTextToSize(top.name, halfW - 26)[0] ?? '', M, y);
+        doc.setTextColor(...PAPER.soft);
+        doc.text(`${top.quantity} · ${cash(top.revenue)}`, M + halfW, y, { align: 'right' });
+      }
+      if (dead) {
+        doc.setTextColor(...PAPER.ink);
+        doc.text(doc.splitTextToSize(dead.name, halfW - 32)[0] ?? '', M + halfW + 6, y);
+        doc.setTextColor(...PAPER.soft);
+        doc.text(`${dead.quantity} in stock · ${cash(dead.stockValue)}`, W - M, y, { align: 'right' });
+      }
+      y += 5.4;
+    }
+    y = Math.max(y, leftY + 6) + 3;
+  }
+
+  // ── transaction detail (who sold what, when) ──
+  if (report.staffActivity.length) {
+    sectionTitle('Sales by staff');
+    for (const staff of report.staffActivity) {
+      room(6);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...PAPER.ink);
+      doc.text(staff.name, M + 2, y);
+      doc.setTextColor(...PAPER.soft);
+      doc.text(`${staff.sales} sales`, W - M - 40, y, { align: 'right' });
+      doc.text(cash(staff.revenue), W - M - 2, y, { align: 'right' });
+      y += 5.5;
+    }
+    y += 2;
+  }
+
+  // ── sign-off ──
+  room(30);
+  doc.setDrawColor(...PAPER.line);
+  doc.setLineWidth(0.3);
+  doc.line(M, y + 6, M + 60, y + 6);
+  doc.line(W - M - 60, y + 6, W - M, y + 6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(...PAPER.soft);
+  doc.text('Prepared by', M, y + 10);
+  doc.text('Approved by', W - M - 60, y + 10);
+
+  footer();
+  return doc;
+}
+
+function pctText(pct: number | null): string {
+  if (pct === null) return '—';
+  return `${pct > 0 ? '+' : ''}${pct}%`;
 }

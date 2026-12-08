@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
 import { recordStockMovements } from '../lib/stock';
+import { invalidateIntelligenceCache } from '../lib/report-engine';
 import { authenticate, requireModule, AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
@@ -133,6 +134,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
       }))
     );
 
+    invalidateIntelligenceCache();
     res.status(201).json(sale);
   } catch (error) {
     if (error instanceof StockError) {

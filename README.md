@@ -112,7 +112,7 @@ resolve them at runtime.
 | `/admin/customers` | Customers + pending portal registrations |
 | `/admin/orders` | Online orders (confirm, prepare, fulfil, cancel) |
 | `/admin/messages` | Contact inbox |
-| `/admin/reports` | Reports |
+| `/admin/reports` | Business closing intelligence + sales, purchases and stock reports |
 | `/admin/users` | User management (admin) |
 | `/admin/roles` | Roles & permissions (admin) |
 | `/admin/settings` | Settings (admin) |
@@ -276,6 +276,26 @@ Approval requires a password to be set on the account.
 | Products page | Shelf filter panel with counts; the Shelf column opens a shelf directly |
 
 Receiving a purchase can set the shelf on the line item, so stock lands in the right place.
+
+## Business closing report
+
+`/admin/reports` opens on **Business Closing**, a daily-close calculation that also works for
+a week, month, quarter, year or a custom date range. It compares the selected window with the
+same-length window immediately before it (and a part-finished week with the same number of
+elapsed days), then answers three questions: did the business make money, is cash improving,
+and what needs attention next.
+
+| Surface | Behaviour |
+|---------|-----------|
+| `GET /api/reports/intelligence?period=today\|yesterday\|week\|month\|quarter\|year` | Full report (`reports.view` required) |
+| `GET /api/reports/intelligence?period=custom&from=2026-12-01&to=2026-12-08` | Inclusive custom range; invalid dates return 400 |
+| On screen | Verdict, KPI deltas, hourly/daily/monthly chart, priority focus list, product movement, losses, receivables, shelves and staff sales |
+| PDF / Print | A4 white-paper closing statement with the same figures, sign-off lines and page footer |
+
+Revenue, cost of goods (current product cost), gross profit, purchases, cash movement, stock
+losses and receivables all come from the same bundled SQL query, so the screen, API and PDF
+cannot drift apart. Results are cached for 60 seconds and invalidated whenever a sale or
+purchase is recorded.
 
 ## Default Login
 

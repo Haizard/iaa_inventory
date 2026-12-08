@@ -4,7 +4,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
 } from 'recharts';
-import { Download, TrendUp, ShoppingCart, Package, FileText, Calendar } from '@phosphor-icons/react';
+import { Download, TrendUp, ShoppingCart, Package, FileText, Calendar, Sparkle } from '@phosphor-icons/react';
 import { saveAs } from 'file-saver';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -15,10 +15,11 @@ import { usePermissions } from '@/hooks/use-permissions';
 import RoleGuard from '@/components/RoleGuard';
 import { cn } from '@/lib/utils';
 import { generateSalesReportPDF, generatePurchasesReportPDF, generateStockReportPDF } from '@/lib/pdf';
+import IntelligenceReportView from '@/components/IntelligenceReport';
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
 
-type ReportTab = 'sales' | 'purchases' | 'stock';
+type ReportTab = 'intelligence' | 'sales' | 'purchases' | 'stock';
 
 function exportCSV(filename: string, headers: string[], rows: any[][]) {
   const lines = [headers.join(','), ...rows.map((r) => r.map((v) => `"${v ?? ''}"`).join(','))];
@@ -430,13 +431,14 @@ function StockReport() {
 // ─────────────────────────────────────────────────
 export default function ReportsPage() {
   const { canViewReports, canViewPurchases } = usePermissions();
-  const [tab, setTab] = useState<ReportTab>('sales');
+  const [tab, setTab] = useState<ReportTab>('intelligence');
   const today       = new Date().toISOString().split('T')[0];
   const firstOfYear = `${new Date().getFullYear()}-01-01`;
   const [from, setFrom] = useState(firstOfYear);
   const [to,   setTo]   = useState(today);
 
   const tabs: { key: ReportTab; label: string; icon: React.ElementType }[] = [
+    { key: 'intelligence', label: 'Business Closing', icon: Sparkle },
     { key: 'sales',     label: 'Sales Report',     icon: TrendUp },
     ...(canViewPurchases ? [{ key: 'purchases' as ReportTab, label: 'Purchases Report', icon: ShoppingCart }] : []),
     { key: 'stock',     label: 'Stock Report',     icon: Package },
@@ -475,7 +477,7 @@ export default function ReportsPage() {
         </div>
 
         {/* date range filter */}
-        {tab !== 'stock' && (
+        {tab !== 'stock' && tab !== 'intelligence' && (
           <div className="glass rounded-2xl p-4">
             <div className="flex items-end gap-4 flex-wrap">
               <div>
@@ -509,6 +511,7 @@ export default function ReportsPage() {
         )}
 
         {/* report content */}
+        {tab === 'intelligence' && <IntelligenceReportView />}
         {tab === 'sales'     && <SalesReport     from={from} to={to} />}
         {tab === 'purchases' && canViewPurchases && <PurchasesReport from={from} to={to} />}
         {tab === 'stock'     && <StockReport />}
